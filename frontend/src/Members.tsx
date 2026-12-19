@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { LibraryDialog } from "./LibraryDialog";
-import { members, type Member } from "./transport";
+import { useCooldown, waitMessage } from "./useCooldown";
+import { members, RequestError, type Member } from "./transport";
 import { useT } from "./ui";
 
 export function Members({ close }: { close: () => void }) {
   const t = useT();
+  const [wait, cooldown] = useCooldown();
+  const [attempt, reload] = useState(0);
   const [list, setList] = useState<Member[]>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -15,17 +18,20 @@ export function Members({ close }: { close: () => void }) {
       (data) => {
         if (active) setList(data);
       },
-      () => {
-        if (active) setError("Could not load access settings.");
+      (e: unknown) => {
+        if (!active) return;
+        if (e instanceof RequestError) cooldown(e.retryAfter);
+        setError("Could not load access settings.");
       },
     );
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt, cooldown]);
   async function change(address: string, enabled: boolean) {
     if (
       busy ||
+      wait > 0 ||
       (!enabled &&
         !confirm(t("Revoke access and keep this tracker?") + " " + address))
     )
@@ -35,8 +41,9 @@ export function Members({ close }: { close: () => void }) {
     try {
       setList(await members({ email: address, enabled }));
       setEmail("");
-    } catch {
-      setError("Access change failed. Check the address and reload.");
+    } catch (e) {
+      if (e instanceof RequestError && e.retryAfter) cooldown(e.retryAfter);
+      else setError("Access change failed. Check the address and reload.");
     } finally {
       setBusy(false);
     }
@@ -68,12 +75,32 @@ export function Members({ close }: { close: () => void }) {
         <button
           type="submit"
           className="btn primary"
-          disabled={busy || !list || !email.trim()}
+          disabled={busy || wait > 0 || !list || !email.trim()}
         >
           {t("Allow")}
         </button>
       </form>
-      {error && <p role="alert">{t(error)}</p>}
+      {wait > 0 ? (
+        <p role="status">{waitMessage(t, wait)}</p>
+      ) : (
+        error && (
+          <p role="alert">
+            {t(error)}{" "}
+            {!list && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setError("");
+                  reload((n) => n + 1);
+                }}
+              >
+                {t("Retry")}
+              </button>
+            )}
+          </p>
+        )
+      )}
       {list?.length === 0 && <p>{t("Only you have access.")}</p>}
       <div className="options">
         {list?.map((m) => (
@@ -86,7 +113,7 @@ export function Members({ close }: { close: () => void }) {
             </b>
             <button
               className={m.enabled ? "btn danger" : "btn lilac"}
-              disabled={busy}
+              disabled={busy || wait > 0}
               onClick={() => void change(m.email, !m.enabled)}
             >
               {t(m.enabled ? "Revoke" : "Restore access")}

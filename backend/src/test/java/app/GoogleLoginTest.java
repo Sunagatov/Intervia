@@ -414,4 +414,54 @@ class GoogleLoginTest {
       admin.grant(second, false, 200);
     }
   }
+
+  @Test
+  void throttledBatchDoesNotAlterTheBoardOrBlockNormalSaves() throws Exception {
+    String id = UUID.randomUUID().toString(), email = id + "@gmail.com";
+    try (var admin = new Browser();
+        var member = new Browser()) {
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant(email, true, 200);
+      member.login(id, email, "");
+      var initial = member.get("/api/board");
+      String csrf = member.get("/api/session").get("csrf").asString();
+      String entry =
+          """
+          {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Watching"}}
+          """;
+      String body =
+          """
+          {"request":"%s","revision":%d,"commands":[%s,%s]}
+          """
+              .formatted(
+                  UUID.randomUUID(),
+                  initial.get("revision").asLong(),
+                  entry.formatted(UUID.randomUUID(), "First"),
+                  entry.formatted(UUID.randomUUID(), "Second"));
+      for (int i = 0; i < 6; i++) member.request("/api/board", body, csrf, 200);
+      var saved = member.get("/api/board");
+      assertEquals(2, saved.get("rows").size());
+      var throttled = member.request("/api/board", body, csrf, 429);
+      long delay = Long.parseLong(throttled.headers().firstValue("Retry-After").orElseThrow());
+      assertTrue(delay > 0 && delay <= 60);
+      assertEquals(saved, member.get("/api/board"));
+      String oversized =
+          JSON.writeValueAsString(
+              Map.of(
+                  "request",
+                  UUID.randomUUID(),
+                  "revision",
+                  1,
+                  "commands",
+                  Collections.nCopies(2001, Map.of("action", "create"))));
+      member.request("/api/board", oversized, csrf, 413);
+      assertEquals(saved, member.get("/api/board"));
+      member.write(
+          """
+          {"action":"prefs","fields":{"theme":"dark"}}
+          """,
+          200);
+      admin.grant(email, false, 200);
+    }
+  }
 }

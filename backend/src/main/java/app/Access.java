@@ -1,9 +1,5 @@
 package app;
 
-import jakarta.servlet.*;
-import jakarta.servlet.http.*;
-import java.io.IOException;
-import java.time.Clock;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,11 +14,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.*;
 import org.springframework.security.web.*;
-import org.springframework.security.web.authentication.*;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
 @ConditionalOnWebApplication
@@ -88,8 +84,15 @@ class Access {
   }
 
   @Bean
+  RateLimits limits() {
+    return new RateLimits(System::nanoTime);
+  }
+
+  @Bean
   SecurityFilterChain security(
-      HttpSecurity http, ObjectProvider<ClientRegistrationRepository> registrations)
+      HttpSecurity http,
+      RateLimits limits,
+      ObjectProvider<ClientRegistrationRepository> registrations)
       throws Exception {
     RequestMatcher api = request -> request.getRequestURI().startsWith("/api/");
     http.authorizeHttpRequests(
@@ -133,8 +136,7 @@ class Access {
                     .loginProcessingUrl("/login")
                     .successHandler((req, res, a) -> res.setStatus(204))
                     .failureHandler((req, res, e) -> res.setStatus(401)))
-        .addFilterBefore(
-            new LoginLimit(Clock.systemUTC()), UsernamePasswordAuthenticationFilter.class);
+        .addFilterAfter(new RateLimitFilter(limits), CsrfFilter.class);
     if (google) {
       var requests =
           new DefaultOAuth2AuthorizationRequestResolver(
@@ -155,46 +157,5 @@ class Access {
                               request -> accounts.principal(request.getIdToken()))));
     }
     return http.build();
-  }
-}
-
-// Bound total password work as well as attempts per source.
-class LoginLimit extends OncePerRequestFilter {
-  private final Clock clock;
-  private final Map<String, Integer> attempts = new HashMap<>();
-  private long minute;
-  private int total;
-
-  LoginLimit(Clock clock) {
-    this.clock = clock;
-  }
-
-  synchronized boolean allowed(String ip) {
-    long current = clock.millis() / 60000;
-    if (minute != current) {
-      minute = current;
-      attempts.clear();
-      total = 0;
-    }
-    return ++total <= 50 && attempts.merge(ip, 1, Integer::sum) <= 8;
-  }
-
-  protected void doFilterInternal(
-      HttpServletRequest req, HttpServletResponse res, FilterChain chain)
-      throws ServletException, IOException {
-    if (req.getServletPath().equals("/login") && req.getMethod().equals("POST")) {
-      if (!allowed(req.getRemoteAddr())) {
-        res.setHeader("Retry-After", "60");
-        res.setStatus(429);
-        return;
-      }
-      String password = req.getParameter("password");
-      if (password == null
-          || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
-        res.setStatus(401);
-        return;
-      }
-    }
-    chain.doFilter(req, res);
   }
 }

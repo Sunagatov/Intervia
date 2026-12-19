@@ -116,6 +116,10 @@ export function Exchange({
   async function submit() {
     if (!rows || busy) return;
     const commands = changes(rows, state);
+    if (commands.length > 2000) {
+      setError("This batch is too large. Split it into smaller groups.");
+      return;
+    }
     if (!commands.length || !confirm(t("Apply the reviewed changes?"))) return;
     setBusy(true);
     if (await commit(commands)) setResult(summary);

@@ -224,6 +224,31 @@ The optional logo mirror uses a read-only directory (`LOGO_DIRECTORY`, default `
 
 A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. After a session expiry or revision conflict, copy any unsaved text before reloading. Intervia stops queued writes to protect the newer board.
 
+### Rate limits
+
+The [server](backend/src/main/java/app/RateLimits.java) counts requests over a rolling 60 seconds. Sign-in and public requests use the source IP supplied by the trusted proxy. Signed-in API calls share an account budget across browsers and devices. The administrator's password and Google sessions share the same account budget.
+
+| Feature | Per IP or account | Per instance |
+|---|---:|---:|
+| Password sign-in | 8 | 50 |
+| Google sign-in starts and callbacks, each | 30 | 240 |
+| Session checks | 120 | 1,800 |
+| Public health checks | 60 | 600 |
+| Board reads | 60 | 600 |
+| All board writes | 180 | 900 |
+| Preference saves | 120 | 600 |
+| Bulk creates, merges and profile updates | 6 | 60 |
+| Company review batches | 30 | 30 |
+| Logo requests | 1,500 | 12,000 |
+| Member list reads | 60 | 60 |
+| Membership changes | 20 | 20 |
+
+Every board POST counts toward the write limit. Preferences, bulk changes and reviews also have their own limits. One approval batch counts as one review. A single create uses the ordinary write budget. Requests over 2,000 commands return `413` before any change. For CSV imports, each new company and each application count separately. Split large files accordingly. CSV export and search run in the browser.
+
+A limited request returns `429` with `Retry-After` in seconds. The client retains pending saves in the current tab. Wait for **Retry** to become available. Retrying a save reuses its request ID and revision. Sign-out and the container's loopback health probe stay available.
+
+Counters live in memory and reset on restart. Before scaling beyond one instance, coordinate quotas across replicas or enforce them at a shared gateway. Keep the application behind a trusted reverse proxy that replaces incoming forwarded headers.
+
 <a id="google"></a>
 
 ### Invite-only Google sign-in

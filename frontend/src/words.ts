@@ -229,8 +229,10 @@ export const ru: Record<string, string> = {
   "Google sign-in failed. Please try again.":
     "Не удалось войти через Google. Попробуйте ещё раз.",
   "Sign-in denied.": "Не удалось войти.",
-  "Too many attempts. Please wait before trying again.":
-    "Слишком много попыток. Повторите позже.",
+  "Try again in {seconds} s.": "Повторите через {seconds} с.",
+  "Your changes are waiting to be saved.": "Ваши изменения ожидают сохранения.",
+  "This batch is too large. Split it into smaller groups.":
+    "Слишком много изменений. Разделите их на несколько групп.",
   "Close menu": "Закрыть меню",
   "Toggle sidebar": "Боковая панель",
   "Search records": "Поиск записей",

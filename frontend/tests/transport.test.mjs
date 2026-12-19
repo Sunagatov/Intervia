@@ -108,3 +108,32 @@ test("a rejected command leaves subsequent valid writes on the same revision", a
   assert.deepEqual(errors, [422]);
   assert.equal(writer.blocked, false);
 });
+
+test("a rate-limited save preserves its request ID, revision and queued edits", async (t) => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/api/session") return Response.json({ csrf: "test" });
+    bodies.push(options.body);
+    if (bodies.length === 1)
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "11" },
+      });
+    return Response.json({ revision: JSON.parse(options.body).revision + 1 });
+  });
+  await identify();
+  const failure = Promise.withResolvers();
+  const writer = new Writer(9, () => {}, failure.resolve);
+  const first = writer.send([{ action: "edit", id: "before" }]);
+  assert.equal(await failure.promise, 429);
+  assert.equal(writer.retryAfter, 11);
+  assert.equal(writer.pending, true);
+  const later = writer.send([{ action: "edit", id: "after" }]);
+  assert.equal(bodies.length, 1);
+  writer.retry();
+  assert.deepEqual(await Promise.all([first, later]), [true, true]);
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[0], bodies[1]);
+  assert.equal(JSON.parse(bodies[2]).revision, 10);
+  assert.equal(writer.pending, false);
+});

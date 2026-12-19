@@ -9,9 +9,17 @@ export type Session = {
 let session: Session;
 export class RequestError extends Error {
   status: number;
-  constructor(status: number) {
+  retryAfter: number;
+  constructor(status: number, retryAfter: string | null = null) {
     super(String(status));
     this.status = status;
+    const seconds = Number(retryAfter);
+    this.retryAfter =
+      status !== 429
+        ? 0
+        : Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 3600
+          ? seconds
+          : 60;
   }
 }
 async function request(path: string, body?: string | URLSearchParams) {
@@ -26,7 +34,8 @@ async function request(path: string, body?: string | URLSearchParams) {
     redirect: "error",
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new RequestError(res.status);
+  if (!res.ok)
+    throw new RequestError(res.status, res.headers.get("Retry-After"));
   return res;
 }
 export async function identify(): Promise<Session> {
@@ -73,6 +82,7 @@ export class Writer {
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
   private failure = 0;
+  retryAfter = 0;
   get blocked() {
     return this.failure !== 0;
   }
@@ -133,6 +143,7 @@ export class Writer {
           item.done?.(false);
         } else {
           this.failure = status;
+          this.retryAfter = e instanceof RequestError ? e.retryAfter : 0;
           // A stale workspace cannot be retried. Release pending forms
           // without running success callbacks or replaying their writes.
           if (!this.retryable)

@@ -5,9 +5,10 @@ import "./style.css";
 import { Board } from "./Board";
 import { Editor } from "./Editor";
 import { Exchange } from "./Exchange";
-import { Icon, Button, I18n } from "./ui";
+import { Icon, Button, I18n, useT } from "./ui";
 import { AlertHost } from "./LibraryDialog";
 import { Directory } from "./Directory";
+import { useCooldown, waitMessage } from "./useCooldown";
 import { Settings } from "./Settings";
 import "./library.css";
 import {
@@ -62,6 +63,7 @@ function SignIn({
   session: Session;
   open: (session: Session) => Promise<void>;
 }) {
+  const [wait, cooldown] = useCooldown();
   const [error, setError] = useState(
       new URLSearchParams(location.search).has("denied")
         ? "Google sign-in failed. Please try again."
@@ -109,17 +111,17 @@ function SignIn({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (wait || busy) return;
               setBusy(true);
               try {
                 const signedIn = await login(e.currentTarget);
                 if (signedIn.authenticated) await open(signedIn);
                 else setError("Sign-in denied.");
               } catch (e) {
-                setError(
-                  e instanceof RequestError && e.status === 429
-                    ? "Too many attempts. Please wait before trying again."
-                    : "Sign-in denied.",
-                );
+                if (e instanceof RequestError && e.retryAfter) {
+                  setError("");
+                  cooldown(e.retryAfter);
+                } else setError("Sign-in denied.");
               } finally {
                 setBusy(false);
               }
@@ -143,12 +145,20 @@ function SignIn({
                 name="password"
               />
             </label>
-            <button type="submit" className="btn primary" disabled={busy}>
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={busy || wait > 0}
+            >
               {t("Sign in")}
             </button>
           </form>
         )}
-        {error && <p role="alert">{t(error)}</p>}
+        {wait > 0 ? (
+          <p role="status">{waitMessage(t, wait)}</p>
+        ) : (
+          error && <p role="alert">{t(error)}</p>
+        )}
       </article>
     </main>
   );
@@ -162,9 +172,10 @@ function saveError(status: number) {
     case 403:
       return "Session expired. Sign in again.";
     case 429:
-      return "Too many attempts. Please wait before trying again.";
-    case 400:
+      return "Your changes are waiting to be saved.";
     case 413:
+      return "This batch is too large. Split it into smaller groups.";
+    case 400:
     case 422:
       return "Invalid or duplicate record. Check your changes.";
     case 425:
@@ -172,6 +183,17 @@ function saveError(status: number) {
     default:
       return "Save failed. Your changes are still here.";
   }
+}
+
+function SaveRetry({ writer, retry }: { writer: Writer; retry: () => void }) {
+  const [wait] = useCooldown(writer.retryAfter);
+  const t = useT();
+  return (
+    <>
+      {wait > 0 && <span>{waitMessage(t, wait)}</span>}
+      <Button label="Retry" disabled={wait > 0} click={retry} />
+    </>
+  );
 }
 
 function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
@@ -440,15 +462,17 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
             {writer.blocked ? (
               <>
                 {writer.retryable && (
-                  <Button
-                    label="Retry"
-                    click={() => {
+                  <SaveRetry
+                    writer={writer}
+                    retry={() => {
                       setError(0);
                       writer.retry();
                     }}
                   />
                 )}
-                <Button label="Reload" click={() => location.reload()} />
+                {error !== 429 && (
+                  <Button label="Reload" click={() => location.reload()} />
+                )}
               </>
             ) : (
               <Button label="Close" click={() => setError(0)} />
@@ -460,21 +484,37 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
   );
 }
 const root = createRoot(document.getElementById("root")!);
+function LoadFailure({ delay }: { delay: number }) {
+  const [wait] = useCooldown(delay);
+  const t = translate(navigator.language.split("-")[0]);
+  return (
+    <main className="auth">
+      <button
+        type="button"
+        className="btn"
+        disabled={wait > 0}
+        onClick={() => void start()}
+      >
+        {wait > 0
+          ? waitMessage(t, wait)
+          : t(delay ? "Retry" : "Connection failed. Retry")}
+      </button>
+    </main>
+  );
+}
+
 async function start(known?: Session) {
   try {
     const session = known ?? (await identify());
     if (session.authenticated)
       root.render(<Workspace initial={await read()} owner={session.owner} />);
     else root.render(<SignIn session={session} open={start} />);
-  } catch {
+  } catch (e) {
     root.render(
-      <main className="auth">
-        <button type="button" className="btn" onClick={() => void start()}>
-          {translate(navigator.language.split("-")[0])(
-            "Connection failed. Retry",
-          )}
-        </button>
-      </main>,
+      <LoadFailure
+        key={Date.now()}
+        delay={e instanceof RequestError ? e.retryAfter : 0}
+      />,
     );
   }
 }

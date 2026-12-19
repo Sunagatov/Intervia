@@ -708,3 +708,62 @@ test("member navigation hides access management and moderation", async ({
   await expect(p.getByText("Sign out", { exact: true })).toBeVisible();
   await expect(p.getByText("Member access", { exact: true })).toHaveCount(0);
 });
+
+test("a throttled save waits for Retry-After and retries the original change once", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const sent: string[] = [];
+  await p.route("**/api/board", async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.continue();
+    sent.push(req.postData()!);
+    if (sent.length === 1)
+      return route.fulfill({ status: 429, headers: { "Retry-After": "2" } });
+    return route.continue();
+  });
+  await p.locator("#theme").click();
+  const message = p.getByRole("alert");
+  await expect(message).toContainText("Your changes are waiting to be saved.");
+  await expect(message).toContainText("Try again in");
+  const retry = message.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeEnabled({ timeout: 6000 });
+  expect(sent).toHaveLength(1);
+  const saved = p.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/board") &&
+      r.request().method() === "POST" &&
+      r.status() === 200,
+  );
+  await retry.click();
+  await saved;
+  await expect(message).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+});
+
+test("member controls keep the entered address while throttled", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.locator("#nav button").last().click();
+  await p.getByRole("button", { name: "Member access" }).click();
+  const dialog = p.getByRole("dialog");
+  const input = dialog.getByLabel("Google account email");
+  const address = "limited" + unique() + "@gmail.com";
+  await input.fill(address);
+  let writes = 0;
+  await p.route("**/api/admin/members", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes++;
+    return route.fulfill({ status: 429, headers: { "Retry-After": "2" } });
+  });
+  const allow = dialog.getByRole("button", { name: "Allow", exact: true });
+  await allow.click();
+  await expect(dialog.getByRole("status")).toContainText("Try again in");
+  await expect(allow).toBeDisabled();
+  await expect(allow).toBeEnabled({ timeout: 6000 });
+  await expect(input).toHaveValue(address);
+  expect(writes).toBe(1);
+});
