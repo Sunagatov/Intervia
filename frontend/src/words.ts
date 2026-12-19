@@ -224,6 +224,29 @@ export const ru: Record<string, string> = {
   Revoked: "Доступ отозван",
   Invited: "Приглашён",
   Allow: "Разрешить",
+  "Privacy and personal data": "Конфиденциальность и личные данные",
+  "Download my data": "Скачать мои данные",
+  "Delete my account": "Удалить мой аккаунт",
+  "Type DELETE to confirm": "Введите DELETE для подтверждения",
+  "Submit this name for review": "Отправить название на проверку",
+  "Submit new company names for review":
+    "Отправить новые названия компаний на проверку",
+  "Names to submit": "Названия на проверку",
+  "Private names": "Личные названия",
+  "Off keeps the name private. If submitted, the administrator can share the name and logo with members. Your other details stay private.":
+    "Если опция выключена, название останется личным. После отправки администратор сможет поделиться названием и логотипом с участниками. Остальные данные останутся личными.",
+  "Your applications, stages, contacts, notes and settings are private. Members see approved company names and logos. Only submitted names enter the administrator’s review queue.":
+    "Ваши отклики, этапы, контакты, заметки и настройки видны только вам. Участники видят одобренные названия и логотипы. Администратору на проверку поступают только отправленные названия.",
+  "Revoking access keeps your tracker. Deletion removes the live member account and tracker. Shared companies remain. Encrypted backups expire separately. Access and review events are retained for 90 days.":
+    "При отзыве доступа данные сохраняются. Удаление аккаунта удаляет трекер из рабочей базы. Общие компании остаются. У резервных копий отдельный срок хранения. История доступа и проверок хранится 90 дней.",
+  "The JSON file includes your complete tracker and settings, including hidden records. Keep it private.":
+    "Файл JSON содержит весь трекер, настройки и скрытые записи. Храните его в безопасном месте.",
+  "This permanently deletes your tracker and sign-in access. Shared company names and logos remain. Download your data first.":
+    "Трекер и доступ будут удалены без возможности восстановления. Общие названия и логотипы останутся. Сначала скачайте свои данные.",
+  "Account action failed. Reload and try again.":
+    "Не удалось выполнить действие. Обновите страницу и попробуйте снова.",
+  "Could not verify your session. Try again.":
+    "Не удалось проверить сеанс. Повторите попытку.",
   "Member submission": "Предложено пользователем",
   "Approve remaining visible names": "Одобрить остальные видимые названия",
   "Google sign-in failed. Please try again.":

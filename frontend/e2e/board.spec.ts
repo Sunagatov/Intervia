@@ -229,10 +229,19 @@ test("review, import and report", async ({ page: p }) => {
     ),
   });
   await expect(p.locator(".preview")).toHaveCount(2);
+  const submit = p.getByLabel("Submit new company names for review");
+  await expect(submit).not.toBeChecked();
+  await submit.check();
+  await expect(p.locator("details li")).toHaveText(name);
+  await submit.uncheck();
   await expect(p.locator(".preview select").last()).toHaveValue("skip");
   p.once("dialog", (d) => d.accept());
   await p.getByText("Confirm import", { exact: true }).click();
   await expect(p.locator("#drawerBody")).toContainText("Created 1");
+  const imported = (await (await p.request.get("/api/board")).json()).rows.find(
+    (r: { fields: { name: string } }) => r.fields.name === name,
+  );
+  expect(imported.review).toBeNull();
   await p.keyboard.press("Escape");
   await p.getByText("Export CSV", { exact: true }).click();
   const download = p.waitForEvent("download");
@@ -766,4 +775,49 @@ test("member controls keep the entered address while throttled", async ({
   await expect(allow).toBeEnabled({ timeout: 6000 });
   await expect(input).toHaveValue(address);
   expect(writes).toBe(1);
+});
+
+test("a successful sign-out clears private rows across tabs", async ({
+  page: p,
+}) => {
+  await signIn(p);
+  const marker = "Synthetic " + unique();
+  await add(p, marker);
+  const other = await p.context().newPage();
+  await other.goto("/");
+  await expect(
+    other.locator(".row.company").filter({ hasText: marker }),
+  ).toBeVisible();
+  await p.bringToFront();
+  await p.locator("#nav button").last().click();
+  await p.getByText("Sign out", { exact: true }).click();
+  await p
+    .locator("dialog")
+    .getByRole("button", { name: "Sign out", exact: true })
+    .click();
+  await expect(p.locator("[name=password]")).toBeVisible();
+  await other.bringToFront();
+  await expect(other.locator("[name=password]")).toBeVisible();
+  await expect(other.getByText(marker)).toHaveCount(0);
+  expect((await other.request.get("/api/board")).status()).toBe(401);
+});
+
+test("account export includes private records but excludes the moderation queue", async ({
+  page: p,
+}) => {
+  await signIn(p);
+  await p.locator("#nav button").last().click();
+  await p.getByText("Privacy and personal data", { exact: true }).click();
+  await expect(p.getByText("Delete my account")).toHaveCount(0);
+  const download = p.waitForEvent("download");
+  await p.getByRole("button", { name: "Download my data" }).click();
+  const stream = await (await download).createReadStream();
+  const data = [];
+  for await (const c of stream) data.push(c);
+  const exported = JSON.parse(Buffer.concat(data).toString());
+  const board = await (await p.request.get("/api/board")).json();
+  expect(exported.rows).toEqual(board.rows);
+  expect(exported.prefs).toEqual(board.prefs);
+  expect(exported.proposals).toBeUndefined();
+  expect(exported.email).toBe(owner);
 });

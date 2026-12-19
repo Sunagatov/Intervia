@@ -1,14 +1,17 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
+import { checkSession } from "./transport";
 import { Drawer, Button, useT } from "./ui";
 import { preview, report, changes, type Candidate } from "./csv";
-import type { State, Commit } from "./model";
+import { norm, type State, type Commit } from "./model";
 export function Exchange({
+  pending,
   state,
   commit,
   mode,
   close,
   print,
 }: {
+  pending: () => boolean;
   state: State;
   commit: Commit;
   mode: string;
@@ -22,6 +25,30 @@ export function Exchange({
     [busy, setBusy] = useState(false),
     [result, setResult] = useState("");
   const selection = useRef(0);
+  const [propose, setPropose] = useState(false);
+  const names = useMemo(() => {
+    const seen = new Set(state.catalogue.map((c) => norm(c.name)));
+    for (const row of state.rows)
+      if (row.kind === "company") seen.add(norm(row.fields.name));
+    const result: string[] = [];
+    for (const row of rows ?? []) {
+      const key = norm(row.company);
+      if (row.action === "create" && !row.error && !seen.has(key)) {
+        seen.add(key);
+        result.push(row.company);
+      }
+    }
+    return result;
+  }, [rows, state]);
+  async function authorized(action: () => void) {
+    if (pending()) return setError("Wait for saving to finish.");
+    try {
+      await checkSession();
+      action();
+    } catch {
+      setError("Could not verify your session. Try again.");
+    }
+  }
   function download() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
@@ -35,6 +62,7 @@ export function Exchange({
     const current = ++selection.current;
     setError("");
     setRows(undefined);
+    setPropose(false);
     if (!file) return;
     if (
       !file.name.toLowerCase().endsWith(".csv") ||
@@ -66,15 +94,16 @@ export function Exchange({
       <Drawer
         label="Data management"
         title={t("Export your board")}
+        error={error}
         close={close}
         footer={
           <>
-            <Button label="Print / PDF" click={print} />
+            <Button label="Print / PDF" click={() => void authorized(print)} />
             <Button
               label="Download CSV"
               icon="download"
               style="primary"
-              click={download}
+              click={() => void authorized(download)}
             />
           </>
         }
@@ -116,6 +145,9 @@ export function Exchange({
   async function submit() {
     if (!rows || busy) return;
     const commands = changes(rows, state);
+    for (const command of commands)
+      if (command.kind === "company" && !command.catalog)
+        command.propose = propose;
     if (commands.length > 2000) {
       setError("This batch is too large. Split it into smaller groups.");
       return;
@@ -171,6 +203,35 @@ export function Exchange({
           />
           {rows && (
             <>
+              {names.length > 0 && (
+                <div className="notice">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={propose}
+                      disabled={busy}
+                      onChange={(e) => setPropose(e.target.checked)}
+                    />{" "}
+                    {t("Submit new company names for review")}
+                  </label>
+                  <p>
+                    {t(
+                      "Off keeps the name private. If submitted, the administrator can share the name and logo with members. Your other details stay private.",
+                    )}
+                  </p>
+                  <details open={propose}>
+                    <summary>
+                      {t(propose ? "Names to submit" : "Private names")} (
+                      {names.length})
+                    </summary>
+                    <ul>
+                      {names.map((name) => (
+                        <li key={name}>{name}</li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+              )}
               <output>
                 {t("Valid")} {rows.filter((r) => !r.error).length} ·{" "}
                 {t("Duplicates")} {rows.filter((r) => r.duplicate).length} ·{" "}

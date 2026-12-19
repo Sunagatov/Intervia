@@ -34,7 +34,9 @@ class Members {
   record Grant(String email, Boolean enabled) {}
 
   @GetMapping
-  List<Member> list() {
+  @org.springframework.transaction.annotation.Transactional
+  public List<Member> list() {
+    db.queryForObject("select set_config('intervia.moderator','on',true)", String.class);
     return db.query(
         "select email, access_id is not null, google_subject is not null from tracker_member order"
             + " by email",
@@ -42,6 +44,7 @@ class Members {
   }
 
   @PostMapping
+  @org.springframework.transaction.annotation.Transactional
   List<Member> change(@RequestBody Grant grant) {
     String email = grant.email() == null ? "" : Rules.normal(grant.email());
     if (email.equals(ownerEmail)
@@ -49,6 +52,7 @@ class Members {
         || email.length() > 254
         || !email.matches("[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}"))
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+    db.queryForObject("select set_config('intervia.moderator','on',true)", String.class);
     if (grant.enabled()) {
       db.update(
           """
@@ -73,7 +77,8 @@ class Members {
     }
   }
 
-  DefaultOidcUser signIn(OidcIdToken token) {
+  @org.springframework.transaction.annotation.Transactional
+  public DefaultOidcUser signIn(OidcIdToken token) {
     String email = Rules.normal(token.getEmail());
     String domain = token.getClaimAsString("hd");
     // Google must still be authoritative for the verified address.
@@ -82,6 +87,7 @@ class Members {
             && (domain == null || domain.isBlank() || !email.endsWith("@" + Rules.normal(domain)))))
       throw new OAuth2AuthenticationException("access_denied");
     try {
+      db.queryForObject("select set_config('intervia.login_email',?,true)", String.class, email);
       var grants =
           db.queryForList(
               """
@@ -106,16 +112,10 @@ class Members {
     if (Access.isOwner(user)) return Optional.of(ownerId);
     if (user == null || !user.isAuthenticated() || !(user.getPrincipal() instanceof Principal p))
       return Optional.empty();
-    return db
-        .queryForList(
-            "select workspace_id from tracker_member where access_id=? and google_subject=? and"
-                + " workspace_id<>?",
-            UUID.class,
-            p.access,
-            p.getSubject(),
-            ownerId)
-        .stream()
-        .findFirst();
+    return Optional.ofNullable(
+            db.queryForObject(
+                "select intervia.active_workspace(?,?)", UUID.class, p.access, p.getSubject()))
+        .filter(id -> !id.equals(ownerId));
   }
 
   boolean sharedLogo(Authentication user, String key) {
@@ -124,7 +124,7 @@ class Members {
     return Boolean.TRUE.equals(
         db.queryForObject(
             """
-            select exists(select from tracker_member where access_id=? and google_subject=? and workspace_id<>?)
+            select intervia.active_workspace(?,?)<>?
               and exists(select from catalogue where details->>'logoKey'=?)
             """,
             Boolean.class,

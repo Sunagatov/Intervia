@@ -27,13 +27,18 @@ record Canonical(UUID id, String name, Map<String, String> details) {}
 
 record Proposal(UUID id, String name) {}
 
+sealed interface SaveResult permits State, Preferences {}
+
+record Preferences(long revision, Map<String, String> prefs) implements SaveResult {}
+
 record State(
     long revision,
     Map<String, String> prefs,
     Map<String, List<String>> vocab,
     List<Entry> rows,
     List<Canonical> catalogue,
-    List<Proposal> proposals) {}
+    List<Proposal> proposals)
+    implements SaveResult {}
 
 record Command(
     String action,
@@ -45,7 +50,8 @@ record Command(
     UUID catalog,
     List<UUID> order,
     Integer applications,
-    Integer stages) {
+    Integer stages,
+    Boolean propose) {
   boolean review() {
     return "approve".equals(action) || "reject".equals(action);
   }
@@ -125,10 +131,39 @@ class Board {
         rs.getString("state"));
   }
 
+  // SET LOCAL lasts only for this transaction, including on pooled connections.
+  private void scope(UUID workspace, boolean moderator) {
+    db.queryForMap(
+        "select set_config('intervia.workspace',?,true) as id,"
+            + " set_config('intervia.moderator',?,true) as moderator",
+        workspace.toString(),
+        moderator ? "on" : "off");
+  }
+
+  @Transactional
+  public void eraseMember(UUID workspace, long expectedRevision) {
+    check(!workspace.equals(admin), "Cannot remove the administrator");
+    scope(workspace, false);
+    if (db.queryForObject(
+            "select revision from workspace where owner=? for update", Long.class, workspace)
+        != expectedRevision) throw new OptimisticLockingFailureException("Reload");
+    check(
+        db.update(
+                "delete from tracker_member where workspace_id=? and access_id is not null",
+                workspace)
+            == 1,
+        "Inactive account");
+    db.update("delete from entry where owner=?", workspace);
+    db.update("delete from receipt where owner=?", workspace);
+    check(
+        db.update("delete from workspace where owner=?", workspace) == 1, "Workspace unavailable");
+  }
+
   // All writes lock the same workspace. The shared lock keeps the snapshot
   // consistent while allowing simultaneous readers, including on first login.
   @Transactional
   public State read(UUID owner) {
+    scope(owner, owner.equals(admin));
     String sql = "select * from workspace where owner=? for share";
     var workspace = db.queryForList(sql, owner);
     if (!workspace.isEmpty()) return snapshot(owner, workspace.getFirst());
@@ -142,17 +177,21 @@ class Board {
     var rows =
         db.query(
             """
-            select e.*, s.state, c.details->>'logoKey' as shared_logo, array(select contact_id from contact_link l
-              where l.owner=e.owner and l.record_id=e.id order by contact_id) as links
+            select e.*, s.state, c.details->>'logoKey' as shared_logo, coalesce(l.links,'{}'::uuid[]) as links
             from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
             left join catalogue c on e.catalog_id=c.id
+            left join (select owner,record_id,array_agg(contact_id order by contact_id) links
+              from contact_link where owner=? group by owner,record_id) l
+              on l.owner=e.owner and l.record_id=e.id
             where e.owner=? order by position,e.id
             """,
             this::row,
+            owner,
             owner);
     var catalogue =
         db.query(
-            "select * from catalogue order by name",
+            "select id,name,jsonb_strip_nulls(jsonb_build_object('logoKey',details->>'logoKey')) as"
+                + " details from catalogue order by name",
             (r, i) ->
                 new Canonical(
                     r.getObject("id", UUID.class),
@@ -179,7 +218,14 @@ class Board {
   // One locked revision covers hierarchy, relationship updates and preference writes.
   @Transactional
   public State write(UUID owner, Change change) {
+    return (State) write(owner, change, false);
+  }
+
+  @Transactional
+  public SaveResult write(UUID owner, Change change, boolean minimal) {
     change.validateInput();
+    scope(owner, owner.equals(admin));
+    boolean preferencesOnly = minimal && "prefs".equals(change.commands().getFirst().action());
     var workspace = db.queryForMap("select * from workspace where owner=? for update", owner);
     long revision = (long) workspace.get("revision");
     if (db.update(
@@ -188,7 +234,7 @@ class Board {
             change.request())
         == 0) {
       if (revision != change.revision() + 1) throw new OptimisticLockingFailureException("Reload");
-      return snapshot(owner, workspace);
+      return result(owner, workspace, preferencesOnly);
     }
     if (change.revision() != revision) throw new OptimisticLockingFailureException("Reload");
     Command first = change.commands().getFirst();
@@ -208,6 +254,13 @@ class Board {
               "update workspace set revision=revision+1 where owner=? returning *", owner);
     }
     db.update("delete from receipt where owner=? and applied_at<now()-interval '7 days'", owner);
+    return result(owner, workspace, preferencesOnly);
+  }
+
+  private SaveResult result(UUID owner, Map<String, Object> workspace, boolean preferencesOnly) {
+    if (preferencesOnly)
+      return new Preferences(
+          (long) workspace.get("revision"), fields(workspace.get("preferences").toString()));
     return snapshot(owner, workspace);
   }
 
@@ -385,24 +438,30 @@ class Board {
             state.catalogue().stream()
                 .noneMatch(a -> normal(a.name()).equals(normal(values.get("name")))),
             "Choose the approved company");
+      }
+    } else {
+      db.update("update entry set fields=?::jsonb where owner=? and id=?", body, owner, c.id());
+    }
+    if ("company".equals(kind) && catalog == null) {
+      boolean pending = !create && "pending".equals(old.review());
+      boolean renamed = !create && !values.get("name").equals(old.fields().get("name"));
+      boolean submit = c.propose() == null ? pending : c.propose();
+      if (!submit && pending) {
         db.update(
-            "insert into submission(owner,company_id,proposed_name,state) values(?,?,?,'pending')",
+            "delete from submission where owner=? and company_id=? and state='pending'",
+            owner,
+            c.id());
+      } else if (submit && (!pending || renamed)) {
+        db.update(
+            """
+            insert into submission(owner,company_id,proposed_name,state) values(?,?,?,'pending')
+            on conflict(owner,company_id) do update set proposed_name=excluded.proposed_name,
+            state='pending', reviewed_at=null, review_id=gen_random_uuid()
+            """,
             owner,
             c.id(),
             values.get("name"));
       }
-    } else {
-      db.update("update entry set fields=?::jsonb where owner=? and id=?", body, owner, c.id());
-      if ("company".equals(kind)
-          && catalog == null
-          && !values.get("name").equals(old.fields().get("name")))
-        db.update(
-            "update submission set"
-                + " proposed_name=?,state='pending',reviewed_at=null,review_id=gen_random_uuid()"
-                + " where owner=? and company_id=?",
-            values.get("name"),
-            owner,
-            c.id());
     }
     if (c.links() != null && !Set.copyOf(previousLinks).equals(Set.copyOf(links))) {
       if (!previousLinks.isEmpty())
@@ -472,9 +531,8 @@ class Board {
             """
             select s.owner,s.company_id,s.review_id from submission s
             join tracker_member m on m.workspace_id=s.owner
-            join workspace w on w.owner=s.owner
             where s.state='pending' and m.access_id is not null and s.review_id=any(?::uuid[])
-            order by s.owner for update of w,s
+            order by s.owner
             """,
             (Object) actions.keySet().toArray(UUID[]::new));
     check(submissions.size() == actions.size(), "Stale submission");
@@ -491,14 +549,28 @@ class Board {
               null,
               null,
               null,
+              null,
               null);
       groups.computeIfAbsent(member, k -> new ArrayList<>()).add(decision);
     }
     groups.forEach(
         (member, group) -> {
+          scope(member, true);
+          db.queryForMap("select revision from workspace where owner=? for update", member);
+          var locked =
+              db.queryForList(
+                  """
+                  select s.review_id from submission s join tracker_member m on m.workspace_id=s.owner
+                  where s.owner=? and s.state='pending' and m.access_id is not null and s.review_id=any(?::uuid[])
+                  for update of s,m
+                  """,
+                  member,
+                  actions.keySet().toArray(UUID[]::new));
+          check(locked.size() == group.size(), "Stale submission");
           review(member, group);
           db.update("update workspace set revision=revision+1 where owner=?", member);
         });
+    scope(admin, true);
   }
 
   private void review(UUID owner, List<Command> decisions) {

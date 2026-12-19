@@ -191,7 +191,7 @@ Company,Position,Status,Date,Priority,Job ID,Notes
 Orbit Finch,Platform Engineer,In progress,2026-04-02,High,OF-204,Prepare system design questions
 ```
 
-The preview matches company names first, then unique aliases. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Matching uses the job ID when both records have one and the position title otherwise. Merging unchanged notes preserves their formatting. Choose **Create** to keep repeated attempts separate.
+New company names in CSV imports stay private by default. Check **Submit new company names for review** to see the exact list before confirming. Only these names go to the administrator. The preview matches company names first, then unique aliases. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Matching uses the job ID when both records have one and the position title otherwise. Merging unchanged notes preserves their formatting. Choose **Create** to keep repeated attempts separate.
 
 The optional application columns include `Department`, `Team`, `Grade`, `Referral person` and `Gmail thread`. The export also includes `Interview format` on stage rows. Import reads applications only. Treat exports as private because they can include hidden records, names and mailbox links. The report escapes formula-like cells and contains selected fields only. Use a database backup for a full restore.
 
@@ -216,7 +216,11 @@ The [React client](frontend/src/transport.ts) and [Spring controllers](backend/s
 | POST | `/api/board` | Apply `commands` with a `revision` and a UUID in `request`. |
 | GET | `/api/admin/members` | List invitations and membership status as the administrator. |
 | POST | `/api/admin/members` | Allow or revoke by sending an email address and a boolean `enabled` as the administrator. |
+| GET | `/api/account/export` | Download the signed-in user’s complete JSON tracker, settings, linked companies and account identity. |
+| POST | `/api/account/delete` | Remove the current member and their private records. Requires `confirmation` equal to `DELETE` and the current `revision`. The administrator is protected. |
 | POST | `/logout` | Invalidate the session and clear its cookie. |
+
+Use `Prefer: return=minimal` for preference saves. The server returns `revision` and `prefs`, including on a safe retry, so the client keeps the existing rows locally. Other commands return the full board. The browser sends the session’s opaque `identity` as `X-Intervia-Session` to detect account switches. This marker conveys no authentication privileges.
 
 An administrator-only `profile` command updates an existing company by ID. Its `fields` may contain `name`, `aliases`, `industry`, `website`, `careers` and `logoKey`. A batch of profiles succeeds or fails as one revision. It leaves applications, contacts and interview stages intact.
 
@@ -242,6 +246,8 @@ The [server](backend/src/main/java/app/RateLimits.java) counts requests over a r
 | Logo requests | 1,500 | 12,000 |
 | Member list reads | 60 | 60 |
 | Membership changes | 20 | 20 |
+| Personal data downloads | 6 | 60 |
+| Account deletion attempts | 5 | 30 |
 
 Every board POST counts toward the write limit. Preferences, bulk changes and reviews also have their own limits. One approval batch counts as one review. A single create uses the ordinary write budget. Requests over 2,000 commands return `413` before any change. For CSV imports, each new company and each application count separately. Split large files accordingly. CSV export and search run in the browser.
 
@@ -264,7 +270,17 @@ Spring Security validates the ID token, PKCE, state and nonce with the `openid` 
 
 Each tracker has its own companies, applications, interview history, contacts, notes, preferences and exports. Administrators cannot open member boards. Under **Companies → Review**, the administrator receives submitted names and review identifiers. Submitters' private fields and identities are excluded from the queue. Approvals publish names and any administrator-provided logos. **Approve remaining visible names** stages the current search results and leaves earlier choices intact. **Save decisions** applies them together. Refresh an open board after a review.
 
-The migration adds an empty membership table and opaque review identifiers. It leaves pending companies pending. Before switching versions, apply the separate runtime grants for membership access and catalogue logo updates. Preserve the original owner ID and credentials.
+Members can keep unmatched employers private. The editor and importer submit names only with `propose: true`. Clearing the checkbox withdraws a pending name. An approved catalogue entry survives personal deletion.
+
+### Privacy and recovery
+
+**Settings → Privacy and personal data** downloads the complete tracker as JSON, including hidden records, hierarchy, contact links, vocabulary and preferences. This excludes unrelated catalogue entries and moderation requests. Members can type **DELETE** to remove their tracker and access immediately. Revoking access instead preserves the tracker. Security events contain only a workspace identifier, event type and time. The daily maintenance job removes events older than 90 days. Encrypted archives follow the separate backup lifecycle. Apply subsequent deletions and revocations before connecting any restored database.
+
+Signing out clears other open tabs. The client revalidates on resume, before CSV export and periodically. A revoked account or a changed session clears local state and invalidates pending requests. Sessions have an eight-hour maximum lifetime.
+
+Use the separate migration role for schema upgrades and restores. The runtime role must be a non-owner without BYPASSRLS. Apply the matching deployment grants and enable policies on all seven protected tables after the scoped version is running. Verify that unscoped reads of private records return nothing and that a reused pooled connection does not retain any workspace. The app sets its workspace inside each transaction. Catalogue reads are shared, and moderation checks remain server-side. Do not expose the schema through a public database API.
+
+Aggregate minute logs use fixed operation names, latency buckets, status counts and connection-pool gauges. They exclude addresses, tokens, request bodies and URL values. The CI workflow checks production npm dependencies, Java packages and container layers on pushes and weekly.
 
 <details>
 <summary><strong>Owner configuration and deployment</strong></summary>
@@ -280,7 +296,7 @@ The migration adds an empty membership table and opaque review identifiers. It l
 
 Build from the repository root with `docker build --build-arg REVISION="$(git rev-parse HEAD)" -t intervia:local .`. The runtime uses UID 10001. Run the image once with migration credentials, `MIGRATE=true` and `MIGRATE_ONLY=true`. Then run the service with migrations disabled and a separate role limited to application data. Limit database connections and verify the server certificate.
 
-Use HTTPS and secure cookies outside loopback. Allow only the reverse proxy to reach the service. Replace forwarded headers, enforce the canonical host, bypass caching and exclude cookies and request bodies from logs. Sessions expire after eight hours of inactivity. Rotate the password hash and restart to revoke sessions. The app keeps board data and session tokens out of browser local storage.
+Use HTTPS and secure cookies outside loopback. Allow only the reverse proxy to reach the service. Replace forwarded headers, enforce the canonical host, bypass caching and exclude cookies and request bodies from logs. Sessions expire within eight hours. Rotate the password hash and restart to revoke sessions. The app keeps board data and session tokens out of browser local storage.
 
 </details>
 

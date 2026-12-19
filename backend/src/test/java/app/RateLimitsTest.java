@@ -152,6 +152,6 @@ class RateLimitsTest {
   }
 
   private Command command(String action) {
-    return new Command(action, null, null, null, null, null, null, null, null, null);
+    return new Command(action, null, null, null, null, null, null, null, null, null, null);
   }
 }

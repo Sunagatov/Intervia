@@ -1598,3 +1598,15 @@ button.nav-backdrop {
   padding: 0;
   cursor: default;
 }
+
+/* Hide the entire workspace, including open dialogs, on tab suspension. */
+.checking-session #root,
+.checking-session dialog {
+  display: none !important;
+}
+.checking-session body::before {
+  content: "Intervia…";
+  display: grid;
+  place-content: center;
+  min-height: 100dvh;
+}

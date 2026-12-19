@@ -31,6 +31,18 @@ final class RateLimitFilter extends OncePerRequestFilter {
       HttpServletRequest req, HttpServletResponse res, FilterChain chain)
       throws ServletException, IOException {
     String path = req.getServletPath();
+    var session = req.getSession(false);
+    String expected = req.getHeader("X-Intervia-Session");
+    if (session != null && System.currentTimeMillis() - session.getCreationTime() >= 28_800_000L) {
+      session.invalidate();
+      SecurityContextHolder.clearContext();
+      session = null;
+    }
+    if (expected != null
+        && (session == null || !expected.equals(session.getAttribute("identity")))) {
+      res.setStatus(401);
+      return;
+    }
     boolean post = req.getMethod().equals("POST");
     // The trusted edge replaces forwarded headers. Never use a raw client-supplied IP.
     String key = req.getRemoteAddr();
@@ -47,7 +59,9 @@ final class RateLimitFilter extends OncePerRequestFilter {
       if (account != null) key = account;
       if (path.equals("/api/session")) feature = SESSION;
       else if (account != null) {
-        if (path.equals("/api/board")) feature = post ? BOARD_WRITE : BOARD_READ;
+        if (path.equals("/api/account/export")) feature = EXPORT;
+        else if (path.equals("/api/account/delete")) feature = DELETE_ACCOUNT;
+        else if (path.equals("/api/board")) feature = post ? BOARD_WRITE : BOARD_READ;
         else if (path.startsWith("/api/logos/")) feature = LOGO;
         else if (path.equals("/api/admin/members") && Access.isOwner(auth))
           feature = post ? MEMBERS_WRITE : MEMBERS_READ;

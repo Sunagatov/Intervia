@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import {
   UserRoundCog,
+  Trash2,
+  ShieldCheck,
   Sun,
   Globe,
   Clock,
@@ -25,6 +27,7 @@ import {
 } from "./model";
 import { appStatuses, types, industries } from "./words";
 import { useT } from "./ui";
+import { personalData, eraseAccount } from "./transport";
 import { Members } from "./Members";
 import { LibraryDialog } from "./LibraryDialog";
 
@@ -145,6 +148,7 @@ function Options({
 }
 
 export function Settings({
+  pending,
   owner,
   state,
   prefs,
@@ -153,6 +157,7 @@ export function Settings({
   exchange,
   signout,
 }: {
+  pending: () => boolean;
   owner: boolean;
   state: State;
   prefs: Fields;
@@ -162,6 +167,32 @@ export function Settings({
   signout: () => void;
 }) {
   const t = useT();
+  const [privacy, setPrivacy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function account(remove: boolean) {
+    if (busy) return;
+    if (pending()) return setError("Wait for saving to finish.");
+    setBusy(true);
+    setError("");
+    try {
+      if (remove) await eraseAccount(confirmation, state.revision);
+      else {
+        const file = await personalData();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file);
+        a.download = "intervia.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+    } catch {
+      setError("Account action failed. Reload and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const [manage, setManage] = useState(false);
   const [group, setGroup] = useState<(typeof groups)[number]>(),
     [leaving, setLeaving] = useState(false);
@@ -250,9 +281,102 @@ export function Settings({
           {row("Export CSV", Upload, "lavender", () => exchange("export"))}
           {owner &&
             row("Member access", UserRoundCog, "purple", () => setManage(true))}
+          {row("Privacy and personal data", ShieldCheck, "sky", () => {
+            setError("");
+            setPrivacy(true);
+          })}
           {row("Sign out", LogOut, "red", () => setLeaving(true))}
         </div>
       </section>
+      {privacy && (
+        <LibraryDialog
+          title="Privacy and personal data"
+          close={() => setPrivacy(false)}
+          busy={busy}
+        >
+          <p>
+            {t(
+              "Your applications, stages, contacts, notes and settings are private. Members see approved company names and logos. Only submitted names enter the administrator’s review queue.",
+            )}
+          </p>
+          <p>
+            {t(
+              "Revoking access keeps your tracker. Deletion removes the live member account and tracker. Shared companies remain. Encrypted backups expire separately. Access and review events are retained for 90 days.",
+            )}
+          </p>
+          <p>
+            {t(
+              "The JSON file includes your complete tracker and settings, including hidden records. Keep it private.",
+            )}
+          </p>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => void account(false)}
+          >
+            {t("Download my data")}
+          </button>
+          {!owner && (
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy}
+              onClick={() => {
+                setPrivacy(false);
+                setDeleting(true);
+                setConfirmation("");
+                setError("");
+              }}
+            >
+              <Trash2 size={16} />
+              {t("Delete my account")}
+            </button>
+          )}
+          {error && <p role="alert">{t(error)}</p>}
+        </LibraryDialog>
+      )}
+      {deleting && !owner && (
+        <LibraryDialog
+          title="Delete my account"
+          close={() => setDeleting(false)}
+          busy={busy}
+        >
+          <p>
+            {t(
+              "This permanently deletes your tracker and sign-in access. Shared company names and logos remain. Download your data first.",
+            )}
+          </p>
+          <label className="field">
+            {t("Type DELETE to confirm")}
+            <input
+              autoComplete="off"
+              disabled={busy}
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+            />
+          </label>
+          {error && <p role="alert">{t(error)}</p>}
+          <footer>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => setDeleting(false)}
+            >
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy || confirmation !== "DELETE"}
+              onClick={() => void account(true)}
+            >
+              {t("Delete my account")}
+            </button>
+          </footer>
+        </LibraryDialog>
+      )}
       {manage && owner && <Members close={() => setManage(false)} />}
       {group && (
         <Options

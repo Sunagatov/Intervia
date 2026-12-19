@@ -49,6 +49,7 @@ const titles = {
   contact: "New contact",
 };
 export function Editor({
+  owner,
   spec,
   state,
   commit,
@@ -56,6 +57,7 @@ export function Editor({
   remove,
   created,
 }: {
+  owner: boolean;
   spec: Edit;
   state: State;
   commit: Commit;
@@ -106,6 +108,9 @@ export function Editor({
     const data = new FormData(el),
       links = data.getAll("links").map(String);
     data.delete("links");
+    const propose =
+      kind === "company" && !catalog ? data.has("propose") : undefined;
+    data.delete("propose");
     const fields = Object.fromEntries(data) as Fields;
     if (
       fields.referralPerson?.trim() &&
@@ -174,6 +179,7 @@ export function Editor({
         fields,
         links: !row || changed.current.has("links") ? links : undefined,
         catalog: catalog?.id,
+        propose,
       },
     ]);
     if (seq === sequence.current) {
@@ -449,11 +455,6 @@ export function Editor({
           <>
             {!row && (
               <>
-                <div className="notice field full">
-                  {t(
-                    "The administrator can review this name. Your tracker details stay private.",
-                  )}
-                </div>
                 {catChoices.length > 0 && (
                   <div className="field full">
                     <label>
@@ -493,6 +494,23 @@ export function Editor({
               </div>
             )}
             {field("Company name", "name", "text", true)}
+            {!catalog && (
+              <label className="notice field full sharing-choice">
+                <span>
+                  <input
+                    type="checkbox"
+                    name="propose"
+                    defaultChecked={row ? row.review === "pending" : owner}
+                  />{" "}
+                  {t("Submit this name for review")}
+                </span>
+                <small>
+                  {t(
+                    "Off keeps the name private. If submitted, the administrator can share the name and logo with members. Your other details stay private.",
+                  )}
+                </small>
+              </label>
+            )}
             {select("Status", "status", companyStatuses, "Watching")}
             {field(
               "Industry",

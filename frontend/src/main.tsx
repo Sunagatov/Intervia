@@ -13,6 +13,7 @@ import { Settings } from "./Settings";
 import "./library.css";
 import {
   type Session,
+  watchSession,
   identify,
   read,
   login,
@@ -201,8 +202,17 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
     [prefs, setPrefs] = useState(initial.prefs),
     [page, setPage] = useState<Page>("board");
   const p = useRef(prefs);
+  useEffect(watchSession, []);
   const [error, setError] = useState(0),
-    [writer] = useState(() => new Writer(initial.revision, setState, setError));
+    [writer] = useState(
+      () =>
+        new Writer(
+          initial.revision,
+          (fresh) =>
+            setState((old) => ("rows" in fresh ? fresh : { ...old, ...fresh })),
+          setError,
+        ),
+    );
   const [edit, setEdit] = useState<Edit>(),
     [exchange, setExchange] = useState(""),
     [narrow, setNarrow] = useState(media.matches),
@@ -368,6 +378,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
                   change={change}
                   exchange={setExchange}
                   commit={commit}
+                  pending={() => writer.pending}
                   signout={async () => {
                     if (!writer.pending)
                       try {
@@ -395,6 +406,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
       </div>
       {edit && (
         <Editor
+          owner={owner}
           spec={edit}
           state={state}
           commit={commit}
@@ -405,6 +417,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
       )}
       {exchange && (
         <Exchange
+          pending={() => writer.pending}
           mode={exchange}
           state={state}
           commit={commit}
@@ -484,6 +497,14 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
   );
 }
 const root = createRoot(document.getElementById("root")!);
+window.addEventListener(
+  "intervia:expired",
+  () => {
+    root.unmount();
+    location.replace("/");
+  },
+  { once: true },
+);
 function LoadFailure({ delay }: { delay: number }) {
   const [wait] = useCooldown(delay);
   const t = translate(navigator.language.split("-")[0]);

@@ -1,0 +1,45 @@
+-- Run only in the disposable CI database. Exercise policies with no implicit
+-- owner predicate, including reuse of the same connection after a transaction.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$ BEGIN IF current_database() <> 'intervia_test' THEN RAISE EXCEPTION 'Use a disposable test DB'; END IF; END $$;
+CREATE ROLE intervia_isolation_test NOLOGIN NOSUPERUSER NOBYPASSRLS;
+GRANT USAGE ON SCHEMA intervia TO intervia_isolation_test;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA intervia TO intervia_isolation_test;
+ALTER TABLE intervia.workspace ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.entry ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.contact_link ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.receipt ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.submission ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.tracker_member ENABLE ROW LEVEL SECURITY;
+ALTER TABLE intervia.catalogue ENABLE ROW LEVEL SECURITY;
+SET LOCAL ROLE intervia_isolation_test;
+DO $$
+DECLARE a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
+BEGIN
+ IF EXISTS(SELECT FROM intervia.workspace) THEN RAISE EXCEPTION 'Missing scope exposed trackers'; END IF;
+ PERFORM set_config('intervia.workspace',a::text,true);
+ INSERT INTO intervia.workspace(owner) VALUES(a);
+ BEGIN
+   INSERT INTO intervia.workspace(owner) VALUES(b);
+   RAISE EXCEPTION 'Accepted wrong owner';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('intervia.workspace',b::text,true);
+ IF EXISTS(SELECT FROM intervia.workspace) THEN RAISE EXCEPTION 'Wrong owner visible'; END IF;
+ IF EXISTS(SELECT FROM intervia.entry) THEN RAISE EXCEPTION 'Wrong records visible'; END IF;
+ DELETE FROM intervia.workspace;
+ IF FOUND THEN RAISE EXCEPTION 'Wrong owner deleted'; END IF;
+ PERFORM set_config('intervia.workspace',a::text,true);
+ IF (SELECT count(*) FROM intervia.workspace)<>1 THEN RAISE EXCEPTION 'Wrong number of trackers'; END IF;
+END $$;
+ROLLBACK;
+DO $$ BEGIN
+ IF nullif(current_setting('intervia.workspace',true),'') IS NOT NULL THEN RAISE EXCEPTION 'Scope leaked after rollback'; END IF;
+END $$;
+BEGIN;
+SELECT set_config('intervia.workspace',gen_random_uuid()::text,true);
+COMMIT;
+DO $$ BEGIN
+ IF nullif(current_setting('intervia.workspace',true),'') IS NOT NULL THEN RAISE EXCEPTION 'Scope leaked after commit'; END IF;
+END $$;

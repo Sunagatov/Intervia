@@ -36,7 +36,8 @@ class BoardTest {
       stage = randomUUID();
 
   Command cmd(String action, UUID id, String kind, UUID parent, Map<String, String> fields) {
-    return new Command(action, id, kind, parent, fields, null, null, null, null, null);
+    return new Command(
+        action, id, kind, parent, fields, null, null, null, null, null, Boolean.TRUE);
   }
 
   Command company() {
@@ -136,9 +137,9 @@ class BoardTest {
     assertTrue(approved.details().isEmpty());
     assertThrows(
         IllegalArgumentException.class,
-        () -> apply(a, new Command("delete", co, null, null, null, null, null, null, 2, 0)));
+        () -> apply(a, new Command("delete", co, null, null, null, null, null, null, 2, 0, null)));
     assertEquals(4, board.read(a).rows().size());
-    apply(a, new Command("delete", co, null, null, null, null, null, null, 2, 1));
+    apply(a, new Command("delete", co, null, null, null, null, null, null, 2, 1, null));
     assertEquals(0, board.read(a).rows().size());
     assertTrue(board.read(a).catalogue().contains(approved));
   }
@@ -166,6 +167,7 @@ class BoardTest {
                     null,
                     Map.of(),
                     List.of(contact),
+                    null,
                     null,
                     null,
                     null,
@@ -204,7 +206,17 @@ class BoardTest {
     apply(
         a,
         new Command(
-            "order", stage, null, null, null, null, null, List.of(second, stage), null, null));
+            "order",
+            stage,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(second, stage),
+            null,
+            null,
+            null));
     assertEquals(
         second,
         board.read(a).rows().stream()
@@ -226,6 +238,7 @@ class BoardTest {
                     null,
                     null,
                     List.of(second, app),
+                    null,
                     null,
                     null)));
   }
@@ -466,7 +479,7 @@ class BoardTest {
         cmd("create", p1, "contact", null, Map.of("name", "One")),
         cmd("create", p2, "contact", null, Map.of("name", "Two")));
     java.util.function.Function<List<UUID>, Command> link =
-        ids -> new Command("edit", app, null, null, Map.of(), ids, null, null, null, null);
+        ids -> new Command("edit", app, null, null, Map.of(), ids, null, null, null, null, null);
     var before = apply(a, link.apply(List.of(p1, p2)));
     assertEquals(Set.of(p1, p2), Set.copyOf(before.rows().get(1).links()));
     assertThrows(IllegalArgumentException.class, () -> apply(a, link.apply(List.of(p2, p2))));

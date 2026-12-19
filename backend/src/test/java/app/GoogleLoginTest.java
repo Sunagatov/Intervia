@@ -308,7 +308,7 @@ class GoogleLoginTest {
       other.login("other" + id, second, "");
       String create =
           """
-          {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Watching","notes":"admin notes","logoKey":"%s"}}
+          {"action":"create","kind":"company","propose":true,"id":"%s","fields":{"name":"%s","status":"Watching","notes":"admin notes","logoKey":"%s"}}
           """
               .formatted(company, title, key);
       member.write(create, 403);
@@ -369,7 +369,7 @@ class GoogleLoginTest {
           403);
       member.write(
           """
-          {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Active","notes":"private suggestion notes"}}
+          {"action":"create","kind":"company","propose":true,"id":"%s","fields":{"name":"%s","status":"Active","notes":"private suggestion notes"}}
           """
               .formatted(otherCompany, suggestion),
           200);
@@ -461,6 +461,83 @@ class GoogleLoginTest {
           {"action":"prefs","fields":{"theme":"dark"}}
           """,
           200);
+      admin.grant(email, false, 200);
+    }
+  }
+
+  @Test
+  void privacyDeletionExportAndReducedPreferenceResponse() throws Exception {
+    String id = UUID.randomUUID().toString(),
+        email = id + "@gmail.com",
+        name = "Confidential " + id;
+    UUID company = UUID.randomUUID();
+    try (var admin = new Browser();
+        var member = new Browser()) {
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant(email, true, 200);
+      member.login(id, email, "");
+      var own =
+          member.write(
+              """
+              {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Watching"}},
+              {"action":"create","kind":"application","id":"%s","parent":"%s","fields":{"name":"Analyst","status":"Applied"}}
+              """
+                  .formatted(company, name, UUID.randomUUID(), company),
+              200);
+      assertFalse(admin.get("/api/board").toString().contains(name));
+      assertEquals(own.get("rows"), member.get("/api/account/export").get("rows"));
+      member.write(
+          """
+          {"action":"edit","id":"%s","fields":{},"propose":true}
+          """
+              .formatted(company),
+          200);
+      assertTrue(admin.get("/api/board").get("proposals").toString().contains(name));
+      assertFalse(admin.get("/api/account/export").toString().contains(name));
+      var withdrawn =
+          member.write(
+              """
+              {"action":"edit","id":"%s","fields":{},"propose":false}
+              """
+                  .formatted(company),
+              200);
+      assertFalse(admin.get("/api/board").toString().contains(name));
+      var session = member.get("/api/session");
+      String body =
+          """
+          {"request":"%s","revision":%d,"commands":[{"action":"prefs","fields":{"theme":"dark"}}]}
+          """
+              .formatted(UUID.randomUUID(), withdrawn.get("revision").asLong());
+      var req =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/board"))
+              .header("Content-Type", "application/json")
+              .header("X-CSRF-TOKEN", session.get("csrf").asString())
+              .header("Prefer", "return=minimal")
+              .POST(HttpRequest.BodyPublishers.ofString(body))
+              .build();
+      for (int i = 0; i < 2; i++) {
+        var res = member.http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, res.statusCode());
+        var saved = JSON.readTree(res.body());
+        assertEquals(2, saved.size());
+        assertEquals(4, saved.get("revision").asLong());
+        assertEquals("dark", saved.get("prefs").get("theme").asString());
+      }
+      String endpoint = "/api/account/delete",
+          confirmation =
+              """
+              {"confirmation":"DELETE","revision":4}
+              """;
+      admin.post(endpoint, confirmation, 403);
+      member.post(endpoint, confirmation.replace("DELETE", "delete"), 422);
+      member.post(endpoint, confirmation.replace("4", "2"), 409);
+      assertEquals(2, member.get("/api/board").get("rows").size());
+      member.post(endpoint, confirmation, 204);
+      member.request("/api/board", null, null, 401);
+      assertFalse(admin.get("/api/admin/members").toString().contains(email));
+      admin.grant(email, true, 200);
+      member.login(id, email, "");
+      assertEquals(0, member.get("/api/board").get("rows").size());
       admin.grant(email, false, 200);
     }
   }

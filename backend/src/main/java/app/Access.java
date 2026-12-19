@@ -69,8 +69,13 @@ class Access {
   }
 
   @GetMapping("/api/session")
-  Map<String, Object> session(CsrfToken csrf, Authentication auth) {
+  Map<String, Object> session(
+      CsrfToken csrf, Authentication auth, jakarta.servlet.http.HttpSession session) {
+    if (session.getAttribute("identity") == null)
+      session.setAttribute("identity", UUID.randomUUID().toString());
     return Map.of(
+        "identity",
+        session.getAttribute("identity"),
         "csrf",
         csrf.getToken(),
         "authenticated",
@@ -106,9 +111,11 @@ class Access {
                         "/login",
                         "/error")
                     .permitAll()
+                    .requestMatchers("/api/account/delete")
+                    .hasRole("MEMBER")
                     .requestMatchers("/api/admin/**")
                     .hasRole("OWNER")
-                    .requestMatchers("/api/board", "/api/logos/**")
+                    .requestMatchers("/api/board", "/api/logos/**", "/api/account/export")
                     .hasAnyRole("OWNER", "MEMBER")
                     .anyRequest()
                     .denyAll())
@@ -134,7 +141,11 @@ class Access {
             f ->
                 f.loginPage("/")
                     .loginProcessingUrl("/login")
-                    .successHandler((req, res, a) -> res.setStatus(204))
+                    .successHandler(
+                        (req, res, a) -> {
+                          req.getSession().removeAttribute("identity");
+                          res.setStatus(204);
+                        })
                     .failureHandler((req, res, e) -> res.setStatus(401)))
         .addFilterAfter(new RateLimitFilter(limits), CsrfFilter.class);
     if (google) {
@@ -149,7 +160,11 @@ class Access {
                   .loginPage("/")
                   .authorizationEndpoint(e -> e.authorizationRequestResolver(requests))
                   .authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
-                  .defaultSuccessUrl("/", true)
+                  .successHandler(
+                      (req, res, a) -> {
+                        req.getSession().removeAttribute("identity");
+                        res.sendRedirect("/");
+                      })
                   .failureHandler((req, res, e) -> res.sendRedirect("/?denied"))
                   .userInfoEndpoint(
                       info ->

@@ -42,8 +42,68 @@ class Api {
     return board.read(owner(user));
   }
 
+  @GetMapping("/account/export")
+  ResponseEntity<?> export(Authentication user) {
+    var state = board.read(owner(user));
+    String email =
+        user.getPrincipal()
+                instanceof org.springframework.security.oauth2.core.oidc.user.OidcUser google
+            ? google.getEmail()
+            : user.getName();
+    // Exclude other people's moderation requests and unlinked directory companies.
+    var linked = new HashSet<UUID>();
+    for (var row : state.rows()) if (row.catalog() != null) linked.add(row.catalog());
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .header("Content-Disposition", "attachment; filename=intervia.json")
+        .body(
+            Map.of(
+                "format",
+                "intervia-1",
+                "email",
+                email,
+                "role",
+                Access.isOwner(user) ? "administrator" : "member",
+                "revision",
+                state.revision(),
+                "rows",
+                state.rows(),
+                "prefs",
+                state.prefs(),
+                "vocab",
+                state.vocab(),
+                "companies",
+                state.catalogue().stream().filter(c -> linked.contains(c.id())).toList()));
+  }
+
+  record Erase(String confirmation, Long revision) {}
+
+  @PostMapping("/account/delete")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(
+      Authentication user,
+      @RequestBody Erase erase,
+      jakarta.servlet.http.HttpServletRequest request)
+      throws jakarta.servlet.ServletException {
+    if (Access.isOwner(user)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if (!"DELETE".equals(erase.confirmation()) || erase.revision() == null)
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+    try {
+      board.eraseMember(owner(user), erase.revision());
+    } catch (OptimisticLockingFailureException
+        | EmptyResultDataAccessException
+        | IllegalArgumentException e) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+    request.logout();
+  }
+
   @PostMapping("/board")
-  State post(Authentication user, @RequestBody Change change, HttpServletResponse response) {
+  SaveResult post(
+      Authentication user,
+      @RequestBody Change change,
+      HttpServletResponse response,
+      @RequestHeader(value = "Prefer", defaultValue = "") String prefer) {
     try {
       if (change.commands() != null && change.commands().size() > 2000)
         throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
@@ -60,7 +120,7 @@ class Api {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       var feature = RateLimits.batch(change.commands());
       if (feature != null && !limits.allow(feature, workspace.toString(), response)) return null;
-      return board.write(workspace, change);
+      return board.write(workspace, change, "return=minimal".equals(prefer));
     } catch (OptimisticLockingFailureException e) {
       throw new ResponseStatusException(HttpStatus.CONFLICT);
     } catch (EmptyResultDataAccessException | NoSuchElementException e) {

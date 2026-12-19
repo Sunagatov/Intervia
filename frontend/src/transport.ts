@@ -1,12 +1,80 @@
 import type { Change, Fields, State } from "./model.ts";
 export type Session = {
   csrf: string;
+  identity: string;
   authenticated: boolean;
   owner: boolean;
   google: boolean;
   password: boolean;
 };
 let session: Session;
+const lifetime = new AbortController();
+
+function endSession(notify = false) {
+  if (lifetime.signal.aborted) return;
+  lifetime.abort();
+  if (notify) {
+    try {
+      localStorage.setItem("intervia.signout", crypto.randomUUID());
+    } catch {
+      /* Session checks still run when storage is disabled. */
+    }
+  }
+  window.dispatchEvent(new Event("intervia:expired"));
+}
+
+export async function checkSession() {
+  const next: Session = await (await request("/api/session")).json();
+  if (!next.authenticated || next.identity !== session.identity) {
+    endSession();
+    throw new RequestError(401);
+  }
+}
+
+export function watchSession() {
+  let running = false;
+  let retry: ReturnType<typeof setTimeout>;
+  const check = async () => {
+    if (document.hidden) {
+      document.documentElement.classList.add("checking-session");
+      return;
+    }
+    if (running || lifetime.signal.aborted) return;
+    running = true;
+    clearTimeout(retry);
+    try {
+      await checkSession();
+      if (!document.hidden)
+        document.documentElement.classList.remove("checking-session");
+    } catch (e) {
+      if (!lifetime.signal.aborted) {
+        document.documentElement.classList.add("checking-session");
+        retry = setTimeout(
+          check,
+          e instanceof RequestError && e.retryAfter
+            ? e.retryAfter * 1000
+            : 5000,
+        );
+      }
+    } finally {
+      running = false;
+    }
+  };
+  const signedOut = (e: StorageEvent) => {
+    if (e.key === "intervia.signout") endSession();
+  };
+  const timer = setInterval(check, 60000);
+  window.addEventListener("storage", signedOut);
+  window.addEventListener("focus", check);
+  document.addEventListener("visibilitychange", check);
+  return () => {
+    clearInterval(timer);
+    clearTimeout(retry);
+    window.removeEventListener("storage", signedOut);
+    window.removeEventListener("focus", check);
+    document.removeEventListener("visibilitychange", check);
+  };
+}
 export class RequestError extends Error {
   status: number;
   retryAfter: number;
@@ -22,8 +90,14 @@ export class RequestError extends Error {
           : 60;
   }
 }
-async function request(path: string, body?: string | URLSearchParams) {
+async function request(
+  path: string,
+  body?: string | URLSearchParams,
+  minimal = false,
+) {
   const headers: Record<string, string> = {};
+  if (minimal) headers.Prefer = "return=minimal";
+  if (session?.authenticated) headers["X-Intervia-Session"] = session.identity;
   if (body !== undefined) headers["X-CSRF-TOKEN"] = session.csrf;
   if (typeof body === "string") headers["Content-Type"] = "application/json";
   const res = await fetch(path, {
@@ -32,8 +106,10 @@ async function request(path: string, body?: string | URLSearchParams) {
     body,
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(20000)]),
   });
+  if (session?.authenticated && (res.status === 401 || res.status === 403))
+    endSession();
   if (!res.ok)
     throw new RequestError(res.status, res.headers.get("Retry-After"));
   return res;
@@ -56,18 +132,30 @@ export async function login(form: HTMLFormElement) {
 }
 export async function logout() {
   await request("/logout", new URLSearchParams());
-  location.replace("/");
+  endSession(true);
+}
+export async function eraseAccount(confirmation: string, revision: number) {
+  await request(
+    "/api/account/delete",
+    JSON.stringify({ confirmation, revision }),
+  );
+  endSession(true);
+}
+export async function personalData() {
+  return (await request("/api/account/export")).blob();
 }
 export async function read(): Promise<State> {
   return (await request("/api/board")).json();
 }
+type SaveResult = State | Pick<State, "revision" | "prefs">;
 function save(revision: number, commands: Change[]) {
   const body = JSON.stringify({
     request: crypto.randomUUID(),
     revision,
     commands,
   });
-  return async (): Promise<State> => (await request("/api/board", body)).json();
+  return async (): Promise<SaveResult> =>
+    (await request("/api/board", body, commands[0]?.action === "prefs")).json();
 }
 
 // Serialise commits, retry lost acknowledgements with the original request ID,
@@ -77,7 +165,7 @@ export class Writer {
     commands: Change[];
     done?: (ok: boolean) => void;
     after?: () => void;
-    submit?: () => Promise<State>;
+    submit?: () => Promise<SaveResult>;
   }[] = [];
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -90,11 +178,11 @@ export class Writer {
     return this.failure >= 500 || this.failure === 408 || this.failure === 429;
   }
   private revision: number;
-  private readonly update: (s: State) => void;
+  private readonly update: (s: SaveResult) => void;
   private readonly fail: (s: number) => void;
   constructor(
     revision: number,
-    update: (s: State) => void,
+    update: (s: SaveResult) => void,
     fail: (s: number) => void,
   ) {
     this.revision = revision;
@@ -133,7 +221,7 @@ export class Writer {
     while (this.queue.length) {
       const item = this.queue[0];
       item.submit ??= save(this.revision, item.commands);
-      let fresh: State;
+      let fresh: SaveResult;
       try {
         fresh = await item.submit();
       } catch (e) {

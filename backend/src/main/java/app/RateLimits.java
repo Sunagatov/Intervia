@@ -21,6 +21,8 @@ final class RateLimits {
     BULK(6, 60),
     REVIEW(30, 30),
     LOGO(1500, 12000),
+    EXPORT(6, 60),
+    DELETE_ACCOUNT(5, 30),
     MEMBERS_READ(60, 60),
     MEMBERS_WRITE(20, 20);
     final int perClient, total;

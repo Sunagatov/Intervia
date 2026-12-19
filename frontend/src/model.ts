@@ -21,6 +21,7 @@ export type State = {
 };
 export type Change = {
   action: string;
+  propose?: boolean;
   id?: string;
   kind?: string;
   parent?: string;

@@ -70,3 +70,83 @@ CREATE TABLE tracker_member (
 );
 ALTER TABLE submission ADD COLUMN review_id uuid UNIQUE NOT NULL DEFAULT gen_random_uuid();
 CREATE INDEX pending_companies ON submission(owner) WHERE state='pending';
+
+--changeset intervia:3
+-- Runtime access is enabled in permissions.psql after deploying the scoped client.
+-- The migration owner still owns its tables for backup and recovery.
+CREATE INDEX catalogue_logo ON catalogue ((details->>'logoKey'));
+CREATE INDEX receipt_expiry ON receipt(owner, applied_at);
+CREATE TABLE access_event (
+    occurred_at timestamptz NOT NULL DEFAULT now(),
+    workspace_id uuid NOT NULL,
+    action text NOT NULL
+);
+CREATE INDEX access_event_time ON access_event(occurred_at);
+
+CREATE POLICY own_workspace ON workspace USING
+ (owner = nullif(current_setting('intervia.workspace',true),'')::uuid);
+CREATE POLICY own_entries ON entry USING
+ (owner = nullif(current_setting('intervia.workspace',true),'')::uuid);
+CREATE POLICY own_links ON contact_link USING
+ (owner = nullif(current_setting('intervia.workspace',true),'')::uuid);
+CREATE POLICY own_receipts ON receipt USING
+ (owner = nullif(current_setting('intervia.workspace',true),'')::uuid);
+CREATE POLICY own_submissions ON submission USING
+ (owner = nullif(current_setting('intervia.workspace',true),'')::uuid);
+CREATE POLICY pending_names ON submission FOR SELECT USING
+ (current_setting('intervia.moderator',true)='on' AND state='pending'
+ AND EXISTS (SELECT FROM tracker_member m WHERE m.workspace_id=owner AND m.access_id IS NOT NULL));
+CREATE POLICY shared_names ON catalogue FOR SELECT USING (true);
+CREATE POLICY publish_names ON catalogue FOR INSERT WITH CHECK (current_setting('intervia.moderator',true)='on');
+CREATE POLICY publish_logos ON catalogue FOR UPDATE USING (current_setting('intervia.moderator',true)='on');
+CREATE POLICY member_lookup ON tracker_member FOR SELECT USING
+ (current_setting('intervia.moderator',true)='on'
+  OR workspace_id=nullif(current_setting('intervia.workspace',true),'')::uuid
+  OR email=current_setting('intervia.login_email',true));
+CREATE POLICY invite_member ON tracker_member FOR INSERT WITH CHECK (current_setting('intervia.moderator',true)='on');
+CREATE POLICY member_updates ON tracker_member FOR UPDATE USING
+ (current_setting('intervia.moderator',true)='on' OR email=current_setting('intervia.login_email',true));
+CREATE POLICY leave_tracker ON tracker_member FOR DELETE USING
+ (workspace_id=nullif(current_setting('intervia.workspace',true),'')::uuid AND access_id IS NOT NULL);
+
+--changeset intervia:4 splitStatements:false
+CREATE FUNCTION intervia.record_access_change() RETURNS trigger LANGUAGE plpgsql
+SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $audit$
+DECLARE
+  event_name text;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME='submission' THEN
+    IF NEW.state NOT IN ('approved','rejected') OR OLD.state=NEW.state THEN RETURN NULL; END IF;
+    event_name := NEW.state;
+    account := NEW.owner;
+  ELSIF TG_OP='DELETE' THEN
+    account := OLD.workspace_id;
+    event_name := 'deleted';
+  ELSE
+    account := NEW.workspace_id;
+    IF TG_OP='INSERT' THEN event_name := 'invited';
+    ELSIF NEW.access_id IS DISTINCT FROM OLD.access_id THEN
+      event_name := CASE WHEN NEW.access_id IS NULL THEN 'revoked' ELSE 'restored' END;
+    ELSIF NEW.google_subject IS DISTINCT FROM OLD.google_subject THEN event_name := 'joined';
+    ELSE RETURN NULL;
+    END IF;
+  END IF;
+  INSERT INTO intervia.access_event(workspace_id,action) VALUES(account,event_name);
+  RETURN NULL;
+END
+$audit$;
+
+--changeset intervia:5
+REVOKE ALL ON FUNCTION intervia.record_access_change() FROM PUBLIC;
+CREATE TRIGGER membership_audit AFTER INSERT OR UPDATE OR DELETE ON tracker_member
+  FOR EACH ROW EXECUTE FUNCTION intervia.record_access_change();
+CREATE TRIGGER decision_audit AFTER UPDATE OF state ON submission
+  FOR EACH ROW EXECUTE FUNCTION intervia.record_access_change();
+
+--changeset intervia:6
+-- Resolve a single live grant without giving unscoped queries a directory of members.
+CREATE FUNCTION intervia.active_workspace(grant_id uuid, subject_id text) RETURNS uuid
+LANGUAGE SQL STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp
+AS 'SELECT workspace_id FROM intervia.tracker_member WHERE access_id=grant_id AND google_subject=subject_id';
+REVOKE ALL ON FUNCTION intervia.active_workspace(uuid,text) FROM PUBLIC;
