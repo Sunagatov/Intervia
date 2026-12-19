@@ -280,7 +280,7 @@ Signing out clears other open tabs. The client revalidates on resume, before CSV
 
 Use the separate migration role for schema upgrades and restores. The runtime role must be a non-owner without BYPASSRLS. Apply the matching deployment grants and enable policies on all seven protected tables after the scoped version is running. Verify that unscoped reads of private records return nothing and that a reused pooled connection does not retain any workspace. The app sets its workspace inside each transaction. Catalogue reads are shared, and moderation checks remain server-side. Do not expose the schema through a public database API.
 
-Aggregate minute logs use fixed operation names, latency buckets, status counts and connection-pool gauges. They exclude addresses, tokens, request bodies and URL values. The CI workflow checks production npm dependencies, Java packages and container layers on pushes and weekly.
+Aggregate minute logs use fixed operation names, latency buckets, status counts and connection-pool gauges. They exclude addresses, tokens, request bodies and URL values. The CI workflow on `develop` checks production npm dependencies, Java packages and container layers on pushes and pull requests. GitHub runs the weekly schedule only when the workflow is present on the default branch. The current default, `development`, does not include that schedule.
 
 <details>
 <summary><strong>Owner configuration and deployment</strong></summary>
