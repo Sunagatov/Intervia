@@ -419,6 +419,9 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   await p.locator("#nav button").nth(2).click();
   await p.keyboard.press("/");
   await p.keyboard.type(contact);
+  const search = p.locator(".query input");
+  await expect(search).toHaveValue(contact);
+  await expect(heading).toHaveText(contact);
   await expect(p.locator(".job")).toContainText(job);
   await p.locator(".job").click();
   await expect(p.locator("#f-name")).toHaveValue(job);
@@ -435,6 +438,12 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   await button("Back").click();
   await expect(p.locator(".query input")).toHaveValue(contact);
   await expect(p.locator(".entry")).toBeFocused();
+  await p.locator(".entry").click();
+  await expect(heading).toHaveText(contact);
+  await p.keyboard.press("Control+k");
+  await p.keyboard.type("Rey");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Rey");
   await p.locator("#burger").click();
   await p.locator("#nav button").last().click();
   await button("Dark").click();

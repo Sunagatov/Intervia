@@ -2,7 +2,6 @@ import {
   useState,
   useMemo,
   useRef,
-  useEffect,
   useLayoutEffect,
   type KeyboardEvent,
 } from "react";
@@ -62,6 +61,7 @@ export function Directory({
   const [filterMenu, toggle] = useState(false),
     [review, showReview] = useState(false);
   const history = useRef<{ page: Section; view: View; y: number }[]>([]);
+  const focusAfterBack = useRef(false);
   const input = useRef<HTMLInputElement>(null),
     list = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null);
@@ -155,13 +155,23 @@ export function Directory({
       if (prev) window.scrollTo(0, prev.y);
     });
   }
+  function focusSearch() {
+    input.current?.focus();
+    input.current?.select();
+  }
+  useLayoutEffect(() => {
+    if (!opened && focusAfterBack.current) {
+      focusAfterBack.current = false;
+      focusSearch();
+    }
+  }, [opened]);
   function resetSearch() {
     toggle(false);
     history.current = [];
     setView({ ...empty, sorted });
-    requestAnimationFrame(() => input.current?.focus());
+    focusSearch();
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     function dismiss(e: PointerEvent) {
       if (!menu.current?.contains(e.target as Node)) toggle(false);
     }
@@ -179,16 +189,13 @@ export function Directory({
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")
       ) {
         e.preventDefault();
-        if (compact()) {
-          history.current = [];
-          setView({ ...view, opened: false });
-          window.scrollTo(0, 0);
-        }
         toggle(false);
-        requestAnimationFrame(() => {
-          input.current?.focus();
-          input.current?.select();
-        });
+        if (compact() && opened) {
+          // The list is hidden until React closes the mobile profile.
+          history.current = [];
+          focusAfterBack.current = true;
+          setView({ ...view, opened: false });
+        } else focusSearch();
       }
     }
     document.addEventListener("pointerdown", dismiss);
