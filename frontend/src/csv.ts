@@ -63,15 +63,13 @@ export type Candidate = {
   action: "skip" | "create" | "merge";
   error?: string;
 };
-function validateRow(
-  company: string,
-  f: Fields,
-  state: State,
-  widthOK: boolean,
-) {
+function validateRow(company: string, f: Fields, state: State) {
   const date = new Date(f.date + "T00:00:00Z");
-
-  if (!widthOK) return "Column count";
+  if (
+    company.includes("\0") ||
+    Object.values(f).some((value) => value.includes("\0"))
+  )
+    return "Invalid text";
   if (Object.values(f).some((value) => value.length > 100000))
     return "Field exceeds 100,000 characters";
   if (!company || !f.name || company.length > 250 || f.name.length > 250)
@@ -93,25 +91,60 @@ function validateRow(
     return "Invalid date";
   return "";
 }
+// A missing job ID falls back to the title. Null marks a key shared by
+// multiple applications or already seen in the file, so it cannot be merged.
+function applicationIndex() {
+  const entries = new Map<string, Row | null>();
+  function keys(company: string, f: Fields) {
+    const title = norm(f.name),
+      job = norm(f.jobId);
+    return {
+      title: JSON.stringify([company, "title", title]),
+      noJob: JSON.stringify([company, "noJob", title]),
+      job: job && JSON.stringify([company, "job", job]),
+    };
+  }
+  return {
+    add(company: string, f: Fields, row: Row | null) {
+      const { title, noJob, job } = keys(company, f);
+      for (const key of [title, job || noJob])
+        entries.set(key, entries.has(key) ? null : row);
+    },
+    find(company: string, f: Fields) {
+      const { title, noJob, job } = keys(company, f);
+      if (!job) return entries.get(title);
+      if (!entries.has(noJob)) return entries.get(job);
+      return entries.has(job) ? null : entries.get(noJob);
+    },
+  };
+}
+
 export function preview(text: string, state: State) {
   const [headers, ...lines] = parse(text);
   const keys = headers?.map(norm) || [];
+  const columns = new Map(keys.map((key, i) => [key, i]));
   if (
     !keys.includes("company") ||
     !keys.includes("position") ||
     keys.some((k) => !k) ||
-    new Set(keys).size !== keys.length
+    columns.size !== keys.length
   )
     throw new Error("Check CSV headers");
   const { get } = tree(state.rows),
     companies = companyIndex(get("company")),
     claimed = new Set<string>(),
     rows: Candidate[] = [],
-    seen = new Map<string, Fields[]>();
+    applications = applicationIndex();
+  for (const company of get("company"))
+    for (const role of get(company.id))
+      applications.add(norm(company.fields.name), role.fields, role);
   let excluded = 0;
   for (const cells of lines) {
-    const val = (key: string) => cells[keys.indexOf(key)]?.trim() || "";
-    if (keys.includes("type") && norm(val("type")) !== "application") {
+    const cell = (key: string) => cells[columns.get(key) ?? -1] || "";
+    const val = (key: string) => cell(key).trim();
+    const type = columns.has("type") ? norm(val("type")) : "application";
+    const correctWidth = cells.length === keys.length;
+    if (correctWidth && ["company", "stage", "contact"].includes(type)) {
       excluded++;
       continue;
     }
@@ -130,24 +163,18 @@ export function preview(text: string, state: State) {
         grade: val("grade"),
         referralPerson: val("referral person"),
         gmailThread: val("gmail thread"),
-        notes: cells[keys.indexOf("notes")] || "",
+        notes: cell("notes"),
       };
-    const error =
-      target === null
-        ? "Ambiguous company. Use its current name."
-        : validateRow(company, f, state, cells.length === keys.length);
-    const equal = (a: Fields) =>
-      a.jobId && f.jobId
-        ? norm(a.jobId) === norm(f.jobId)
-        : norm(a.name) === norm(f.name);
-    const matches = target ? get(target.id).filter((r) => equal(r.fields)) : [];
-    const prior = seen.get(key) || [],
-      repeated = prior.some(equal);
-    const duplicate = matches.length > 0 || repeated;
-    const match =
-      !error && !repeated && matches.length === 1 && !claimed.has(matches[0].id)
-        ? matches[0]
-        : undefined;
+    const error = !correctWidth
+      ? "Column count"
+      : type !== "application"
+        ? "Invalid record type"
+        : target === null
+          ? "Ambiguous company. Use its current name."
+          : validateRow(company, f, state);
+    const existing = error ? undefined : applications.find(key, f);
+    const duplicate = existing !== undefined;
+    const match = existing && !claimed.has(existing.id) ? existing : undefined;
     if (match) claimed.add(match.id);
     rows.push({
       line: rows.length + excluded + 2,
@@ -159,10 +186,7 @@ export function preview(text: string, state: State) {
       action: duplicate || error ? "skip" : "create",
       error,
     });
-    if (!error) {
-      prior.push(f);
-      seen.set(key, prior);
-    }
+    if (!error) applications.add(key, f, null);
   }
   return { rows, excluded };
 }
@@ -172,6 +196,7 @@ export function changes(rows: Candidate[], state: State) {
       .get("company")
       .map((r) => [norm(r.fields.name), r.id]),
   );
+  const catalogue = new Map(state.catalogue.map((c) => [norm(c.name), c]));
   const commands: Change[] = [];
   for (const r of rows) {
     if (r.error || r.action === "skip" || (r.action === "merge" && !r.match))
@@ -179,7 +204,7 @@ export function changes(rows: Candidate[], state: State) {
     const key = norm(r.company);
     if (!parents.has(key)) {
       const id = crypto.randomUUID(),
-        canonical = state.catalogue.find((c) => norm(c.name) === key);
+        canonical = catalogue.get(key);
       commands.push({
         action: "create",
         kind: "company",
@@ -216,91 +241,42 @@ export function csvCell(value = "") {
   const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
   return '"' + safe.replaceAll('"', '""') + '"';
 }
+// Report labels and their field keys in file order. Missing fields stay empty.
+const reportColumns = {
+  Type: "type",
+  Company: "company",
+  Position: "position",
+  Stage: "stage",
+  Status: "status",
+  Date: "date",
+  Time: "time",
+  Result: "result",
+  Priority: "priority",
+  "Job ID": "jobId",
+  Notes: "notes",
+  Department: "department",
+  Team: "team",
+  Grade: "grade",
+  "Referral person": "referralPerson",
+  "Gmail thread": "gmailThread",
+  "Interview format": "interviewFormat",
+};
 export function report(rows: Row[]) {
-  const out = [
-    [
-      "Type",
-      "Company",
-      "Position",
-      "Stage",
-      "Status",
-      "Date",
-      "Time",
-      "Result",
-      "Priority",
-      "Job ID",
-      "Notes",
-      "Department",
-      "Team",
-      "Grade",
-      "Referral person",
-      "Gmail thread",
-      "Interview format",
-    ],
-  ];
+  const out = [Object.keys(reportColumns).map(csvCell).join(",")];
+  const keys = Object.values(reportColumns);
+  function write(fields: Fields) {
+    out.push(keys.map((key) => csvCell(fields[key])).join(","));
+  }
   const { get } = tree(rows);
   for (const { id, fields: c } of get("company")) {
-    out.push([
-      "Company",
-      c.name,
-      "",
-      "",
-      c.status,
-      "",
-      "",
-      "",
-      "",
-      "",
-      c.notes,
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-    ]);
+    const company = c.name;
+    write({ ...c, type: "Company", company });
     for (const a of get(id)) {
-      const f = a.fields;
-      out.push([
-        "Application",
-        c.name,
-        f.name,
-        "",
-        f.status,
-        f.date,
-        "",
-        "",
-        f.priority,
-        f.jobId,
-        f.notes,
-        f.department,
-        f.team,
-        f.grade,
-        f.referralPerson,
-        f.gmailThread,
-        "",
-      ]);
+      const { name: position, jobId } = a.fields;
+      write({ ...a.fields, type: "Application", company, position });
       for (const { fields: s } of get(a.id))
-        out.push([
-          "Stage",
-          c.name,
-          f.name,
-          s.name,
-          s.status,
-          s.date,
-          s.time,
-          s.result,
-          "",
-          f.jobId,
-          s.notes,
-          "",
-          "",
-          "",
-          "",
-          "",
-          s.interviewFormat,
-        ]);
+        write({ ...s, type: "Stage", company, position, jobId, stage: s.name });
     }
   }
-  return "\uFEFF" + out.map((row) => row.map(csvCell).join(",")).join("\r\n");
+  return "\uFEFF" + out.join("\r\n");
 }

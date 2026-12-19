@@ -6,10 +6,12 @@ import { Board } from "./Board";
 import { Editor } from "./Editor";
 import { Exchange } from "./Exchange";
 import { Icon, Button, I18n } from "./ui";
+import { AlertHost } from "./LibraryDialog";
 import { Directory } from "./Directory";
 import { Settings } from "./Settings";
 import "./library.css";
 import {
+  type Session,
   identify,
   read,
   login,
@@ -57,8 +59,8 @@ function SignIn({
   session,
   open,
 }: {
-  session: Awaited<ReturnType<typeof identify>>;
-  open: () => void;
+  session: Session;
+  open: (session: Session) => Promise<void>;
 }) {
   const [error, setError] = useState(
       new URLSearchParams(location.search).has("denied")
@@ -113,7 +115,8 @@ function SignIn({
               e.preventDefault();
               setBusy(true);
               try {
-                if ((await login(e.currentTarget)).authenticated) open();
+                const signedIn = await login(e.currentTarget);
+                if (signedIn.authenticated) await open(signedIn);
                 else setError("Sign-in denied.");
               } catch (e) {
                 setError(
@@ -156,6 +159,7 @@ function SignIn({
 }
 function saveError(status: number) {
   switch (status) {
+    case 404:
     case 409:
       return "Another session changed the board. Copy your edit before reloading.";
     case 401:
@@ -164,6 +168,7 @@ function saveError(status: number) {
     case 429:
       return "Too many attempts. Please wait before trying again.";
     case 400:
+    case 413:
     case 422:
       return "Invalid or duplicate record. Check your changes.";
     case 425:
@@ -198,6 +203,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
     prefs.theme === "dark" ||
     ((!prefs.theme || prefs.theme === "system") && systemDark);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const [alertHost, setAlertHost] = useState<HTMLDialogElement | null>(null);
   const [deleting, setDeleting] = useState<Row>(),
     dialog = useRef<HTMLDialogElement>(null);
   const { get } = tree(state.rows);
@@ -326,43 +332,45 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
             className={page === "board" ? "content" : "content library"}
             id="content"
           >
-            {page === "board" ? (
-              <Board
-                state={state}
-                p={prefs}
-                commit={commit}
-                change={change}
-                edit={setEdit}
-                remove={setDeleting}
-              />
-            ) : page === "settings" ? (
-              <Settings
-                state={state}
-                prefs={prefs}
-                change={change}
-                exchange={setExchange}
-                commit={commit}
-                signout={async () => {
-                  if (!writer.pending)
-                    try {
-                      await logout();
-                    } catch {
-                      setError(401);
-                    }
-                  else if (!writer.blocked) setError(425);
-                }}
-              />
-            ) : (
-              <Directory
-                key={navigation}
-                page={page}
-                setPage={setPage}
-                state={state}
-                edit={setEdit}
-                commit={commit}
-                owner={owner}
-              />
-            )}
+            <AlertHost.Provider value={setAlertHost}>
+              {page === "board" ? (
+                <Board
+                  state={state}
+                  p={prefs}
+                  commit={commit}
+                  change={change}
+                  edit={setEdit}
+                  remove={setDeleting}
+                />
+              ) : page === "settings" ? (
+                <Settings
+                  state={state}
+                  prefs={prefs}
+                  change={change}
+                  exchange={setExchange}
+                  commit={commit}
+                  signout={async () => {
+                    if (!writer.pending)
+                      try {
+                        await logout();
+                      } catch {
+                        setError(401);
+                      }
+                    else if (!writer.blocked) setError(425);
+                  }}
+                />
+              ) : (
+                <Directory
+                  key={navigation}
+                  page={page}
+                  setPage={setPage}
+                  state={state}
+                  edit={setEdit}
+                  commit={commit}
+                  owner={owner}
+                />
+              )}
+            </AlertHost.Provider>
           </div>
         </main>
       </div>
@@ -434,7 +442,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
             {t(saveError(error))}
             {writer.blocked ? (
               <>
-                {(error >= 500 || error === 429 || error === 408) && (
+                {writer.retryable && (
                   <Button
                     label="Retry"
                     click={() => {
@@ -449,24 +457,22 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
               <Button label="Close" click={() => setError(0)} />
             )}
           </div>,
-          // A modal dialog makes every control outside it inert, including Retry.
-          document.querySelector("dialog[open][aria-busy=true]") ??
-            document.body,
+          alertHost ?? document.body,
         )}
     </I18n.Provider>
   );
 }
 const root = createRoot(document.getElementById("root")!);
-async function start() {
+async function start(known?: Session) {
   try {
-    const session = await identify();
+    const session = known ?? (await identify());
     if (session.authenticated)
       root.render(<Workspace initial={await read()} owner={session.owner} />);
     else root.render(<SignIn session={session} open={start} />);
   } catch {
     root.render(
       <main className="auth">
-        <button type="button" className="btn" onClick={start}>
+        <button type="button" className="btn" onClick={() => void start()}>
           {translate(navigator.language.split("-")[0])(
             "Connection failed. Retry",
           )}

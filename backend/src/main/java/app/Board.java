@@ -45,13 +45,21 @@ record Command(
     return "approve".equals(action) || "reject".equals(action);
   }
 
+  // PostgreSQL text and jsonb cannot store an embedded NUL.
+  private static boolean validText(String text) {
+    return text != null && text.indexOf(0) < 0;
+  }
+
   void validateInput() {
     check(action != null, "Missing action");
     if (!"prefs".equals(action) && !"vocab".equals(action)) check(id != null, "Missing identifier");
     if ("create".equals(action) || "vocab".equals(action)) check(kind != null, "Missing kind");
     if (Set.of("create", "edit", "merge", "profile", "prefs", "vocab").contains(action))
       check(
-          fields != null && fields.values().stream().noneMatch(Objects::isNull), "Invalid fields");
+          fields != null
+              && fields.entrySet().stream()
+                  .allMatch(e -> validText(e.getKey()) && validText(e.getValue())),
+          "Invalid fields");
     if (links != null)
       check(
           links.stream().noneMatch(Objects::isNull) && new HashSet<>(links).size() == links.size(),
@@ -294,41 +302,16 @@ class Board {
               || ("application".equals(p.kind()) && "stage".equals(kind)),
           "Invalid parent");
     } else check(Set.of("company", "contact").contains(kind), "Missing parent");
-    Map<String, String> values = new HashMap<>();
-    if (!create) values.putAll(old.fields());
+    Map<String, String> values = create ? new HashMap<>() : new HashMap<>(old.fields());
     if ("merge".equals(c.action())) {
-      check(
-          "application".equals(kind) && parent.equals(c.parent()) && c.links() == null,
-          "Invalid merge");
-      var matches =
-          state.rows().stream()
-              .filter(e -> parent.equals(e.parent()) && matches(e.fields(), c.fields()))
-              .toList();
-      check(matches.size() == 1 && matches.getFirst().id().equals(c.id()), "Ambiguous merge");
-      c.fields()
-          .forEach(
-              (key, v) -> {
-                check(
-                    Set.of(
-                            "name",
-                            "status",
-                            "priority",
-                            "jobId",
-                            "date",
-                            "notes",
-                            "department",
-                            "team",
-                            "grade",
-                            "referralPerson",
-                            "gmailThread")
-                        .contains(key),
-                    "Invalid import field");
-                if (!v.isBlank()) {
-                  values.put(key, v);
-                  if (key.equals("notes")) values.remove("notesHtml");
-                }
-              });
-    } else values.putAll(c.fields());
+      mergeApplication(state, old, c, values);
+    } else {
+      values.putAll(c.fields());
+    }
+    if (!create
+        && !c.fields().containsKey("notesHtml")
+        && !Objects.equals(old.fields().get("notes"), values.get("notes")))
+      values.remove("notesHtml");
     UUID catalog = create ? c.catalog() : old.catalog();
     if (catalog != null) {
       var company =
@@ -390,6 +373,42 @@ class Board {
             links.toArray(UUID[]::new));
     }
     entries.put(c.id(), new Entry(c.id(), kind, parent, values, links, catalog, null));
+  }
+
+  private static final Set<String> IMPORT_FIELDS =
+      Set.of(
+          "name",
+          "status",
+          "priority",
+          "jobId",
+          "date",
+          "notes",
+          "department",
+          "team",
+          "grade",
+          "referralPerson",
+          "gmailThread");
+
+  private void mergeApplication(State state, Entry old, Command c, Map<String, String> values) {
+    check(
+        "application".equals(old.kind()) && old.parent().equals(c.parent()) && c.links() == null,
+        "Invalid merge");
+    check(
+        IMPORT_FIELDS.containsAll(c.fields().keySet())
+            && (!c.fields().getOrDefault("name", "").isBlank()
+                || !c.fields().getOrDefault("jobId", "").isBlank()),
+        "Invalid import field");
+    var matches =
+        state.rows().stream()
+            .filter(e -> old.parent().equals(e.parent()) && matches(e.fields(), c.fields()))
+            .limit(2)
+            .toList();
+    check(matches.size() == 1 && matches.getFirst().id().equals(c.id()), "Ambiguous merge");
+    c.fields()
+        .forEach(
+            (key, value) -> {
+              if (!value.isBlank()) values.put(key, value);
+            });
   }
 
   private boolean matches(Map<String, String> a, Map<String, String> b) {

@@ -11,7 +11,6 @@ export const paths: Record<string, string> = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
-  save: '<path d="M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   filter:
     '<path d="M4 7h16M7 12h10m-7 5h4"/><circle cx="8" cy="7" r="1.5" fill="currentColor"/><circle cx="15" cy="12" r="1.5" fill="currentColor"/>',
@@ -21,12 +20,8 @@ export const paths: Record<string, string> = {
   chevron: '<path d="m9 6 6 6-6 6"/>',
   pin: '<path d="m9 4 6 0-1 6 4 4v1H6v-1l4-4zM12 15v6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  calendar:
-    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',
   brief:
     '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18m-10 0v3h2v-3"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
   code: '<path d="m8 6-5 6 5 6m8-12 5 6-5 6M14 4l-4 16"/>',
   chat: '<path d="M20 15a2 2 0 0 1-2 2H9l-5 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
@@ -40,7 +35,6 @@ export const paths: Record<string, string> = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   up: '<path d="m6 14 6-6 6 6"/>',
   down: '<path d="m6 10 6 6 6-6"/>',
-  upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
 };
 export const appStatuses = [
   "Interested",
@@ -399,6 +393,8 @@ export const ru: Record<string, string> = {
   "Invalid file": "Неверный файл",
   "Malformed CSV quotes": "Ошибка в кавычках CSV",
   "Check CSV headers": "Проверьте заголовки CSV",
+  "Invalid record type": "Неверный тип записи",
+  "Invalid text": "Недопустимые символы в тексте",
   "Column count": "Неверное число столбцов",
   "Check company and position": "Проверьте компанию и должность",
   "Invalid status": "Неверный статус",

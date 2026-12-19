@@ -126,6 +126,56 @@ export function tree(rows: Row[]) {
   }
   return { get: (key: string) => children.get(key) || [], byId };
 }
+const applicationFilters = [
+  "priority",
+  "location",
+  "source",
+  "department",
+  "team",
+  "grade",
+  "referralPerson",
+];
+const childFilters = [
+  ...applicationFilters,
+  "year",
+  "from",
+  "to",
+  "salary",
+  "position",
+  "stage",
+  "interviewFormat",
+];
+
+export const filterKeys = [
+  ...childFilters,
+  "company",
+  "industry",
+  "status",
+  "currency",
+  "sort",
+  "query",
+  "quick",
+];
+
+// Only move records that the user can see. Keep all other siblings in
+// their original slots, including hidden records and the other pin group.
+export function moveVisible(
+  siblings: Row[],
+  visible: Row[],
+  from: string,
+  to: string,
+) {
+  const ids = visible.map((row) => row.id);
+  const start = ids.indexOf(from),
+    end = ids.indexOf(to);
+  if (start === -1 || end === -1 || start === end) return;
+  ids.splice(start, 1);
+  ids.splice(end, 0, from);
+  const moving = new Set(ids);
+  let next = 0;
+  return siblings.map((row) => (moving.has(row.id) ? ids[next++] : row.id));
+}
+
 export function view(state: State, p: Fields, now = london()) {
   const { get, byId } = tree(state.rows);
   const shown = (r: Row) => p.hidden === "1" || r.fields.hidden !== "true";
@@ -147,10 +197,12 @@ export function view(state: State, p: Fields, now = london()) {
     quick = p.quick || "All";
   const search = (r: Row) =>
     !q ||
-    [
-      ...Object.values(r.fields),
-      ...r.links.map((id) => byId.get(id)?.fields.name),
-    ].some((v) => norm(v).includes(q));
+    Object.entries(r.fields).some(
+      ([key, value]) =>
+        !["notesHtml", "logoKey", "color", "pinned", "hidden"].includes(key) &&
+        norm(value).includes(q),
+    ) ||
+    r.links.some((id) => norm(byId.get(id)?.fields.name).includes(q));
   const dates = p.year || p.from || p.to;
   const dated = (f: Fields) =>
     !dates ||
@@ -170,6 +222,8 @@ export function view(state: State, p: Fields, now = london()) {
       .map((t) => apps.filter((a) => a.fields.status === t).length),
     apps.filter(closed).length,
   ];
+  const requireChild = childFilters.some((k) => p[k]);
+  const requireStage = p.stage || p.interviewFormat || quick === tabs[2];
   const visible: Row[] = [];
   for (const c of companies) {
     if (
@@ -190,15 +244,7 @@ export function view(state: State, p: Fields, now = london()) {
         continue;
       if (
         (p.position && p.position !== f.name) ||
-        [
-          "priority",
-          "location",
-          "source",
-          "department",
-          "team",
-          "grade",
-          "referralPerson",
-        ].some((k) => p[k] && p[k] !== f[k])
+        applicationFilters.some((k) => p[k] && p[k] !== f[k])
       )
         continue;
       if (
@@ -211,6 +257,10 @@ export function view(state: State, p: Fields, now = london()) {
       const parentMatch = companyMatch || search(a);
       const statusMatch =
         !p.status || [f.status, c.fields.status].includes(p.status);
+      // Show the whole history for a matching application. When only a
+      // stage matches, its own date must satisfy the range.
+      const applicationMatch =
+        !requireStage && parentMatch && statusMatch && dated(f);
       const stageMatch = (s: Row) =>
         shown(s) &&
         (!p.stage || p.stage === s.fields.name) &&
@@ -219,20 +269,9 @@ export function view(state: State, p: Fields, now = london()) {
         (quick !== tabs[2] || upcoming(s.fields, now)) &&
         (statusMatch || s.fields.status === p.status) &&
         (parentMatch || search(s)) &&
-        (!dates ||
-          dated(s.fields) ||
-          (!p.stage && !p.interviewFormat && quick !== tabs[2] && dated(f)));
+        (applicationMatch || dated(s.fields));
       const stages = get(a.id).filter(stageMatch);
-      if (
-        !stages.length &&
-        (p.stage ||
-          p.interviewFormat ||
-          quick === tabs[2] ||
-          !statusMatch ||
-          !parentMatch ||
-          !dated(f))
-      )
-        continue;
+      if (!applicationMatch && !stages.length) continue;
       if (quick === tabs[2])
         stages.sort((a, b) =>
           (a.fields.date + (a.fields.time || "")).localeCompare(
@@ -246,22 +285,7 @@ export function view(state: State, p: Fields, now = london()) {
       (quick === "All" &&
         companyMatch &&
         (!p.status || c.fields.status === p.status) &&
-        ![
-          "year",
-          "from",
-          "to",
-          "priority",
-          "salary",
-          "location",
-          "source",
-          "position",
-          "stage",
-          "interviewFormat",
-          "department",
-          "team",
-          "grade",
-          "referralPerson",
-        ].some((k) => p[k]))
+        !requireChild)
     )
       visible.push(c, ...group);
   }

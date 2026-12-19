@@ -174,8 +174,8 @@ When you are finished with the disposable board, `docker rm -fv intervia-readme-
 
 ## 📚 Guides & Features
 
-- **[Organise the board](frontend/src/Board.tsx)** – Pin a company, hide a row or use Shift+F10 to open its menu. Duplicate a stage to reuse its details and contact links.
-- **[Find an application](frontend/src/model.ts)** – Combine location, status, source and date filters. Date ranges require a date on the application or a matching stage. Salary thresholds use the selected currency. Custom statuses can count as active or closed.
+- **[Organise the board](frontend/src/Board.tsx)** – Pin a company, hide a row or use Shift+F10 to open its menu. Manual moves keep hidden and filtered rows in place. Duplicate a stage to reuse its details and contact links.
+- **[Find an application](frontend/src/model.ts)** – Combine location, status, source and date filters. When only an interview stage matches the search or status, its date must fall inside the selected range. Salary thresholds use the selected currency. Custom statuses can count as active or closed.
 - **[Explore company profiles](frontend/src/Editor.tsx)** – Search by current or former names, see the company logo and open its website or careers page. Links open in a new tab without sending the tracker address.
 - **[Manage companies](backend/src/main/java/app/Board.java)** – Add a catalogue company or keep a new entry private while pending. Approval shares only the company name. Removing a personal entry preserves the catalogue.
 - **[Schedule interviews](backend/src/main/java/app/Rules.java)** – Dates can stand alone. Times follow Europe/London. The spring clock change skips an hour, and both occurrences of an autumn minute display the same local time.
@@ -191,7 +191,7 @@ Company,Position,Status,Date,Priority,Job ID,Notes
 Orbit Finch,Platform Engineer,In progress,2026-04-02,High,OF-204,Prepare system design questions
 ```
 
-The preview matches company names first, then unique aliases. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Create another application to keep repeated attempts separate.
+The preview matches company names first, then unique aliases. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Matching uses the job ID when both records have one and the position title otherwise. Merging unchanged notes preserves their formatting. Choose **Create** to keep repeated attempts separate.
 
 The optional application columns include `Department`, `Team`, `Grade`, `Referral person` and `Gmail thread`. The export also includes `Interview format` on stage rows. Import reads applications only. Treat exports as private because they can include hidden records, names and mailbox links. The report escapes formula-like cells and contains selected fields only. Use a database backup for a full restore.
 
@@ -220,7 +220,7 @@ A `profile` command updates an existing company by ID. Its `fields` may contain 
 
 The optional logo mirror uses a read-only directory (`LOGO_DIRECTORY`, default `/app/company-logos`). Each file is named `<sha256>.webp` and limited to 64 KiB. PostgreSQL stores the digest. The client requests images from Intervia and shows initials if an image is missing. Keep company files, private bucket credentials and the mirror outside source control.
 
-A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Keep the tab open while retrying an interrupted save.
+A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. After a session expiry or revision conflict, copy any unsaved text before reloading. Intervia stops queued writes to protect the newer board.
 
 <a id="google"></a>
 

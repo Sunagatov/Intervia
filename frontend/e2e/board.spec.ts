@@ -45,7 +45,13 @@ test("authentication, CSRF and logout", async ({ page: p }) => {
   await p.locator("[name=password]").fill("invalid");
   await p.locator("form button").click();
   await expect(p.getByRole("alert")).toBeVisible();
+  let sessionReads = 0;
+  p.on("request", (req) => {
+    if (req.url().endsWith("/api/session")) sessionReads++;
+  });
   await signIn(p);
+  // Fetch the anonymous token, then refresh it once after password sign-in.
+  expect(sessionReads).toBe(2);
   expect((await p.request.post("/api/board", { data: {} })).status()).toBe(403);
   const res = await p.request.get("/api/board");
   expect(res.headers()["cache-control"]).toContain("no-store");
@@ -331,9 +337,7 @@ test("private company profiles preserve aliases, use local logos and fall back s
   await expect(p.locator("#f-aliases")).toHaveValue(alias);
 });
 
-test("Owner Google sign-in appears only when configured", async ({
-  page,
-}) => {
+test("Owner Google sign-in appears only when configured", async ({ page }) => {
   await page.goto("/");
   const google = page.getByRole("link", { name: "Continue with Google" });
   await expect(page.locator("[name=password]")).toBeVisible();
@@ -347,9 +351,7 @@ test("Owner Google sign-in appears only when configured", async ({
   });
   await page.setViewportSize({ width: 320, height: 660 });
   await page.goto("/?denied");
-  await expect(
-    page.getByRole("heading", { name: "Sign in" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(google).toHaveAttribute("href", "/oauth2/authorization/google");
   await expect(google).toBeVisible();
   await expect(google.locator("svg")).toHaveCSS("stroke", "none");
@@ -552,4 +554,105 @@ test("one review saves mixed decisions once and can retry inside the modal", asy
   expect(after.catalogue.map((c: { name: string }) => c.name)).not.toContain(
     second,
   );
+});
+
+test("closing twice during autosave sends one patch and preserves unrelated data", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const name = "Patch " + unique();
+  await add(p, name);
+  const company = p.locator(".row.company").filter({ hasText: name });
+  await company.locator(".record-name").click();
+  const edits: { fields: Record<string, string>; links?: string[] }[] = [];
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await p.route("**/api/board", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const cmd = req.postDataJSON().commands[0];
+      if (cmd.action === "edit") {
+        edits.push(cmd);
+        if (edits.length === 1) await delayed;
+      }
+    }
+    await route.continue();
+  });
+  await p.locator("#f-industry").fill("Healthcare");
+  await p.keyboard.press("Escape");
+  await expect.poll(() => edits.length).toBe(1);
+  await p.keyboard.press("Escape");
+  release();
+  await expect(p.locator("#drawer")).toHaveCount(0);
+  await expect(company).toContainText("Healthcare");
+  await p.waitForLoadState("networkidle");
+  expect(edits).toHaveLength(1);
+  expect(edits[0].fields).toEqual({ industry: "Healthcare" });
+  expect(edits[0]).not.toHaveProperty("links");
+  await company.locator(".record-name").click();
+  await p.locator("#richNotes").fill("Keep these notes");
+  await expect.poll(() => edits.length).toBe(2);
+  await p.locator("#f-industry").fill("Finance");
+  await expect(company).toContainText("Finance");
+  await p.locator("#f-industry").fill("Healthcare");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("#drawer")).toHaveCount(0);
+  expect(edits.at(-1)?.fields).toEqual({ industry: "Healthcare" });
+  await p.reload();
+  await expect(company).toContainText("Healthcare");
+  await company.locator(".record-name").click();
+  await expect(p.locator("#richNotes")).toHaveText("Keep these notes");
+});
+
+test("a stale save releases a settings dialog and keeps reload available after closing", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.locator("#nav button").last().click();
+  await p.getByRole("button", { name: /Application statuses/ }).click();
+  const option = p.locator("dialog [name=name]");
+  const draft = "Unsaved " + unique();
+  await option.fill(draft);
+  await p.route("**/api/board", (route) => route.fulfill({ status: 409 }));
+  await p.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(p.locator("dialog .failure")).toContainText("Another session");
+  await expect(option).toBeEnabled();
+  await expect(option).toHaveValue(draft);
+  await p.keyboard.press("Escape");
+  await expect(p.locator("dialog")).toHaveCount(0);
+  await expect(
+    p.getByRole("button", { name: "Reload", exact: true }),
+  ).toBeVisible();
+});
+
+test("moving in filtered results skips unrelated companies and respects name sorting", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const group = "Shown " + unique();
+  const names = [group + " A", "Filtered out " + unique(), group + " B"];
+  for (const name of names) await add(p, name);
+  const search = p.locator("#search");
+  const companies = p.locator(".row.company");
+  await search.fill(group);
+  await expect(companies).toHaveCount(2);
+  await companies.first().click({ button: "right" });
+  await action(p, "Move down");
+  await expect(companies.first()).toContainText(names[2]);
+  await search.fill("");
+  const lastThree = p.locator(".row.company .record-name strong");
+  await expect
+    .poll(async () => (await lastThree.allTextContents()).slice(-3))
+    .toEqual([...names].reverse());
+  await p.getByRole("button", { name: "Filters", exact: true }).click();
+  await p.locator("#filters").getByLabel("Sort").selectOption("name");
+  await companies.filter({ hasText: names[2] }).click({ button: "right" });
+  await expect(p.locator("#menu")).toBeVisible();
+  await expect(p.locator("#menu")).not.toContainText("Move");
+  await p.keyboard.press("Escape");
+  await p.locator("#filters").getByLabel("Sort").selectOption("manual");
+  await p.getByRole("button", { name: "Filters", exact: true }).click();
+  await idle(p);
 });

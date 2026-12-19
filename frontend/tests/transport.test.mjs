@@ -58,3 +58,53 @@ test("an interrupted preference save retries its original ID and payload", async
   assert.equal(posts[2].commands[0].fields.query, "new");
   assert.equal(writer.pending, false);
 });
+
+test("a revision conflict or expired session releases callers and blocks stale writes", async (t) => {
+  let status;
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (path) => {
+    if (path === "/api/session") return Response.json({ csrf: "test" });
+    attempts++;
+    return new Response(null, { status });
+  });
+  await identify();
+  for (status of [401, 403, 409]) {
+    const failed = Promise.withResolvers();
+    const writer = new Writer(4, assert.fail, failed.resolve);
+    const first = writer.send([{ action: "edit" }], assert.fail);
+    const second = writer.send([{ action: "delete" }], assert.fail);
+    assert.equal(await failed.promise, status);
+    assert.equal(writer.pending, false);
+    assert.equal(writer.blocked, true);
+    assert.deepEqual(await Promise.all([first, second]), [false, false]);
+    writer.preferences({ theme: "dark" });
+    writer.retry();
+    assert.equal(await writer.send([{ action: "edit" }]), false);
+    assert.equal(writer.pending, false);
+  }
+  assert.equal(attempts, 3);
+});
+
+test("a rejected command leaves subsequent valid writes on the same revision", async (t) => {
+  const revisions = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/api/session") return Response.json({ csrf: "test" });
+    revisions.push(JSON.parse(options.body).revision);
+    return revisions.length === 1
+      ? new Response(null, { status: 422 })
+      : Response.json({ revision: 7 });
+  });
+  await identify();
+  const errors = [];
+  const writer = new Writer(
+    6,
+    () => {},
+    (s) => errors.push(s),
+  );
+  const bad = writer.send([{ action: "edit" }]);
+  const good = writer.send([{ action: "edit" }]);
+  assert.deepEqual(await Promise.all([bad, good]), [false, true]);
+  assert.deepEqual(revisions, [6, 6]);
+  assert.deepEqual(errors, [422]);
+  assert.equal(writer.blocked, false);
+});

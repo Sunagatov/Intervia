@@ -73,7 +73,7 @@ export function Editor({
     row?.fields || (catalog ? { ...catalog.details, name: catalog.name } : {});
   const form = useRef<HTMLFormElement>(null),
     rich = useRef<HTMLDivElement>(null),
-    dirty = useRef(false);
+    changed = useRef(new Set<string>());
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [thread, setThread] = useState(f.gmailThread || "");
@@ -87,7 +87,7 @@ export function Editor({
   useEffect(() => {
     if (rich.current && !f.notesHtml) rich.current.innerText = f.notes || "";
     const unload = (e: BeforeUnloadEvent) => {
-      if (dirty.current) {
+      if (changed.current.size) {
         e.preventDefault();
       }
     };
@@ -98,8 +98,6 @@ export function Editor({
     };
   }, [catalog]);
   async function submit(): Promise<boolean> {
-    clearTimeout(timer.current);
-    timer.current = 0;
     const el = form.current!;
     if (!el.checkValidity()) {
       setError("Check the highlighted fields.");
@@ -118,14 +116,17 @@ export function Editor({
       );
       if (matches.length === 1 && !links.includes(matches[0].id)) {
         links.push(matches[0].id);
+        changed.current.add("links");
         const option = el.querySelector<HTMLOptionElement>(
           `#links option[value="${matches[0].id}"]`,
         );
         if (option) option.selected = true;
       }
     }
-    fields.notesHtml = clean(rich.current!.innerHTML);
-    fields.notes = rich.current!.innerText;
+    if (!row || changed.current.has("notes")) {
+      fields.notesHtml = clean(rich.current!.innerHTML);
+      fields.notes = rich.current!.innerText;
+    }
     const fail = (e: string) => {
       setError(e);
       return false;
@@ -156,7 +157,12 @@ export function Editor({
       (fields.time || ["Scheduled", "Rescheduled"].includes(fields.status))
     )
       return fail("Enter a date.");
-    if (!row) setBusy(true);
+    // Existing records are patches. Defaults, browser-normalised text and
+    // unedited contact selections must not replace data on the server.
+    if (row) {
+      for (const key of Object.keys(fields))
+        if (!changed.current.has(key)) delete fields[key];
+    } else setBusy(true);
     const seq = sequence.current;
     const id = row?.id || crypto.randomUUID();
     const ok = await commit([
@@ -166,13 +172,16 @@ export function Editor({
         id,
         parent: parent?.id,
         fields,
-        links,
+        links: !row || changed.current.has("links") ? links : undefined,
         catalog: catalog?.id,
       },
     ]);
     if (seq === sequence.current) {
-      if (ok) lastReferral.current = fields.referralPerson;
-      dirty.current = !ok;
+      if (ok) {
+        if ("referralPerson" in fields)
+          lastReferral.current = fields.referralPerson;
+        changed.current.clear();
+      }
       setError(ok ? "" : "Check name, links, date, London time and currency.");
     }
     setBusy(false);
@@ -183,26 +192,28 @@ export function Editor({
     }
     return ok;
   }
-  function schedule() {
-    dirty.current = true;
-    sequence.current++;
+  function flush() {
     clearTimeout(timer.current);
-    if (row)
-      timer.current = window.setTimeout(() => {
-        timer.current = 0;
-        inflight.current = submit();
-      }, 350);
+    return (inflight.current ??= submit());
+  }
+  function schedule(key: string) {
+    changed.current.add(key);
+    if (key === "notes") changed.current.add("notesHtml");
+    if (key === "salaryMin" || key === "salaryMax")
+      changed.current.add("currency");
+    sequence.current++;
+    inflight.current = null;
+    clearTimeout(timer.current);
+    if (row) timer.current = window.setTimeout(flush, 350);
   }
   async function leave() {
     if (busy) return;
-    if (dirty.current) {
+    if (changed.current.size) {
       if (!row) {
         if (!confirm(t("Discard this new record?"))) return;
       } else {
         const seq = sequence.current;
-        const ok = await (timer.current
-          ? submit()
-          : inflight.current || submit());
+        const ok = await flush();
         if (
           seq !== sequence.current ||
           (!ok && !confirm(t("Discard invalid edits?")))
@@ -260,8 +271,8 @@ export function Editor({
         <select
           name={key}
           id={"f-" + key}
-          required={["status", "result"].includes(key)}
-          defaultValue={f[key] || fallback}
+          required={key === "status"}
+          defaultValue={f[key] ?? (row ? "" : fallback)}
         >
           <option value="">—</option>
           {unique([...options, f[key]]).map((o) => (
@@ -307,9 +318,11 @@ export function Editor({
       </select>
     </div>
   );
-  const catChoices = state.catalogue.filter(
-    (c) => !get("company").some((r) => r.catalog === c.id),
-  );
+  let catChoices: State["catalogue"] = [];
+  if (kind === "company" && !row) {
+    const used = new Set(get("company").map((r) => r.catalog));
+    catChoices = state.catalogue.filter((c) => !used.has(c.id));
+  }
   const notes = (
     <div className="field full">
       <label>{t("Notes")}</label>
@@ -325,7 +338,7 @@ export function Editor({
                 onClick={() => {
                   rich.current!.focus();
                   document.execCommand(cmd, false, i === 3 ? "h3" : undefined);
-                  schedule();
+                  schedule("notes");
                 }}
               >
                 {
@@ -385,7 +398,7 @@ export function Editor({
                 icon="trash"
                 click={() => {
                   if (
-                    !dirty.current ||
+                    !changed.current.size ||
                     confirm(t("Discard edits before deleting?"))
                   ) {
                     clearTimeout(timer.current);
@@ -422,10 +435,14 @@ export function Editor({
         ref={form}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) inflight.current = submit();
+          if (busy) return;
+          if (!row) void submit();
+          else if (changed.current.size) void flush();
         }}
         onInput={(e) => {
-          if ((e.target as Element).id !== "catalogSelect") schedule();
+          const target = e.target as HTMLInputElement;
+          if (target.name) schedule(target.name);
+          else if (rich.current?.contains(target)) schedule("notes");
         }}
       >
         {kind === "company" && (
@@ -444,10 +461,10 @@ export function Editor({
                         value={catalog?.id || ""}
                         onChange={(e) => {
                           if (
-                            !dirty.current ||
+                            !changed.current.size ||
                             confirm(t("Discard this new record?"))
                           ) {
-                            dirty.current = false;
+                            changed.current.clear();
                             setError("");
                             setCatalog(
                               catChoices.find((c) => c.id === e.target.value),
@@ -475,10 +492,14 @@ export function Editor({
             )}
             {field("Company name", "name", "text", true)}
             {select("Status", "status", companyStatuses, "Watching")}
-            {field("Industry", "industry", "text", false, "Technology", [
-              ...industries,
-              ...(state.vocab.industries || []),
-            ])}
+            {field(
+              "Industry",
+              "industry",
+              "text",
+              false,
+              row ? "" : "Technology",
+              [...industries, ...(state.vocab.industries || [])],
+            )}
             {field("Website", "website", "url")}
             {field("Careers page", "careers", "url")}
             {field("Company size", "size")}

@@ -9,6 +9,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.safety.Safelist;
 
 final class Rules {
+  private static final int FIELD_LIMIT = 100000;
   static final Set<String> APPLICATION =
       Set.of(
           "Interested",
@@ -82,13 +83,18 @@ final class Rules {
     check(FIELDS.containsKey(kind), "Invalid record type");
     var allowed = List.of(("name notes notesHtml " + FIELDS.get(kind)).split(" "));
     f.forEach(
-        (k, v) -> check(allowed.contains(k) && v != null && v.length() <= 100000, "Invalid field"));
+        (k, v) ->
+            check(allowed.contains(k) && v != null && v.length() <= FIELD_LIMIT, "Invalid field"));
     String name = f.getOrDefault("name", "").strip();
     check(!name.isBlank() && name.length() <= 250, "Enter a name of up to 250 characters");
     f.put("name", name);
     f.computeIfPresent(
         "notesHtml",
-        (k, v) -> Jsoup.clean(v, "", RICH, new Document.OutputSettings().prettyPrint(false)));
+        (k, v) -> {
+          String clean = Jsoup.clean(v, "", RICH, new Document.OutputSettings().prettyPrint(false));
+          check(clean.length() <= FIELD_LIMIT, "Formatted notes are too long");
+          return clean;
+        });
     for (String key : List.of("website", "careers", "url", "meeting", "linkedin", "gmailThread")) {
       if (f.getOrDefault(key, "").isBlank()) continue;
       try {

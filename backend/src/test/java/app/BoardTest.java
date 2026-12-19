@@ -267,6 +267,41 @@ class BoardTest {
   }
 
   @Test
+  void preserveFormattingUntilThePlainTextChanges() {
+    apply(a, company(), role(app));
+    var rich =
+        cmd("edit", app, null, null, Map.of("notes", "Keep this", "notesHtml", "<b>Keep</b> this"));
+    for (String action : List.of("merge", "edit")) {
+      apply(a, rich);
+      var unchanged =
+          apply(
+              a,
+              cmd(
+                  action,
+                  app,
+                  null,
+                  co,
+                  Map.of("name", "Developer", "notes", "Keep this", "team", "Data")));
+      assertEquals("<b>Keep</b> this", unchanged.rows().getLast().fields().get("notesHtml"));
+      var changed =
+          apply(a, cmd(action, app, null, co, Map.of("name", "Developer", "notes", "New text")));
+      assertFalse(changed.rows().getLast().fields().containsKey("notesHtml"));
+      assertEquals("New text", changed.rows().getLast().fields().get("notes"));
+    }
+  }
+
+  @Test
+  void rejectUnsupportedTextBeforeDatabaseWrites() {
+    for (var invalid :
+        List.of(
+            cmd("prefs", null, null, null, Map.of("query", "X\0Y")),
+            cmd("edit", co, null, null, Map.of("notes", "X\0Y")))) {
+      assertThrows(IllegalArgumentException.class, () -> apply(a, invalid));
+    }
+    assertEquals(0, board.read(a).revision());
+  }
+
+  @Test
   void explicitMergePreservesEmptyValues() {
     apply(a, company(), role(app), round(stage));
     var merge =
@@ -277,6 +312,9 @@ class BoardTest {
             co,
             Map.of("name", "Developer", "status", "Applied", "notes", ""));
     apply(a, merge);
+    var partial = apply(a, cmd("merge", app, null, co, Map.of("jobId", "repeat", "team", "Data")));
+    assertEquals("Developer", partial.rows().get(1).fields().get("name"));
+    assertEquals("Data", partial.rows().get(1).fields().get("team"));
     assertEquals(3, board.read(a).rows().size());
     apply(a, role(randomUUID()));
     assertThrows(IllegalArgumentException.class, () -> apply(a, merge));

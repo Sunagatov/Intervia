@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse, preview, report, changes, csvCell } from "../src/csv.ts";
-import { view, upcoming, london, isGmailThread } from "../src/model.ts";
+import {
+  view,
+  upcoming,
+  london,
+  isGmailThread,
+  moveVisible,
+} from "../src/model.ts";
 const rows = [
   { id: "c", kind: "company", fields: { name: "ABC", status: "Watching" } },
   {
@@ -285,4 +291,100 @@ test("two CSV records cannot merge into a single role with a blank job ID", () =
   assert.equal(rows[0].match.id, "a");
   assert.equal(rows[1].action, "skip");
   assert.equal(rows[1].match, undefined);
+});
+
+test("stage search and status must match a stage inside the date range", () => {
+  for (const filter of [{ query: "дизайн" }, { status: "Scheduled" }]) {
+    assert.deepEqual(view(state, { ...filter, year: "2025" }).visible, []);
+    assert.deepEqual(
+      view(state, { ...filter, year: "2026" }).visible.map((r) => r.id),
+      ["c", "a", "s"],
+    );
+  }
+  assert.deepEqual(
+    view(state, { query: "QA", year: "2025" }).visible.map((r) => r.id),
+    ["c", "a", "s"],
+  );
+});
+
+test("typed imports distinguish malformed rows from excluded report records", () => {
+  const p = preview(
+    "Type,Company,Position\nCompany,Example,\nStage,Example,QA\n,Example,QA\nApplicaton,Example,QA\nCompany,Example\nApplication,Example,QA",
+    state,
+  );
+  assert.equal(p.excluded, 2);
+  assert.deepEqual(
+    p.rows.map((r) => r.error),
+    ["Invalid record type", "Invalid record type", "Column count", ""],
+  );
+  assert.equal(changes(p.rows, state).length, 2);
+});
+
+test("import matching handles job IDs, missing IDs and ambiguous repeats in either order", () => {
+  const data = structuredClone(state);
+  data.rows.push({
+    ...data.rows[1],
+    id: "other",
+    fields: { name: "QA", jobId: "13" },
+  });
+  const p = preview(
+    "Company,Position,Job ID\nABC,QA,99\nABC,QA,13\nABC,Renamed,12\nABC,QA,\nABC,QA,100\nX,First,\nX,First,1\nY,First,1",
+    data,
+  );
+  assert.deepEqual(
+    p.rows.map((r) => r.match?.id || r.action),
+    ["create", "other", "a", "skip", "skip", "create", "skip", "create"],
+  );
+  const ambiguous = preview("Company,Position\nABC,QA", data).rows[0];
+  assert.equal(ambiguous.match, undefined);
+  assert.equal(ambiguous.action, "skip");
+});
+
+test("preview rejects embedded NULs before they can fail a whole import", () => {
+  const p = preview("Company,Position,Notes\nX,Y,one\0two\nX,Y,ok", state);
+  assert.ok(p.rows[0].error);
+  assert.equal(p.rows[1].action, "create");
+  assert.equal(changes(p.rows, state).length, 2);
+});
+
+test("manual moves preserve filtered, hidden and pinned sibling positions", () => {
+  const all = ["A", "Hidden", "B", "Pinned", "C"].map((id) => ({ id }));
+  const visible = [all[0], all[2], all[4]];
+  assert.deepEqual(moveVisible(all, visible, "A", "C"), [
+    "B",
+    "Hidden",
+    "C",
+    "Pinned",
+    "A",
+  ]);
+  assert.deepEqual(moveVisible(all, visible, "C", "A"), [
+    "C",
+    "Hidden",
+    "A",
+    "Pinned",
+    "B",
+  ]);
+  for (const id of ["Hidden", "Pinned", "A", "missing"])
+    assert.equal(moveVisible(all, visible, "A", id), undefined);
+});
+
+test("search ignores internal flags, markup and logo keys but includes notes and contact names", () => {
+  const data = structuredClone(state);
+  Object.assign(data.rows[0].fields, {
+    notes: "Remark",
+    notesHtml: "<strong>Remark</strong>",
+    logoKey: "fbab".repeat(16),
+    pinned: "true",
+  });
+  data.rows.push({
+    kind: "contact",
+    id: "z",
+    links: [],
+    fields: { name: "Alex" },
+  });
+  data.rows[1].links.push("z");
+  for (const query of ["remark", "Alex"])
+    assert.ok(view(data, { query }).visible.length);
+  for (const query of ["<strong>", "fbab", "true"])
+    assert.deepEqual(view(data, { query }).visible, []);
 });

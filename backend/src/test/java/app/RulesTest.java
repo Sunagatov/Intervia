@@ -85,6 +85,12 @@ class RulesTest {
   }
 
   @Test
+  void richTextMustStillFitAfterSanitizing() {
+    var fields = new HashMap<>(Map.of("name", "A", "notesHtml", "&".repeat(25000)));
+    assertThrows(IllegalArgumentException.class, () -> Rules.validate("contact", fields, Map.of()));
+  }
+
+  @Test
   void throttle() {
     var limit = new LoginLimit(java.time.Clock.systemUTC());
     for (int i = 0; i < 8; i++) assertTrue(limit.allowed("local"));

@@ -1,5 +1,5 @@
 import type { Change, Fields, State } from "./model.ts";
-type Session = {
+export type Session = {
   csrf: string;
   authenticated: boolean;
   owner: boolean;
@@ -72,7 +72,13 @@ export class Writer {
   }[] = [];
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
-  blocked = false;
+  private failure = 0;
+  get blocked() {
+    return this.failure !== 0;
+  }
+  get retryable() {
+    return this.failure >= 500 || this.failure === 408 || this.failure === 429;
+  }
   private revision: number;
   private readonly update: (s: State) => void;
   private readonly fail: (s: number) => void;
@@ -91,6 +97,7 @@ export class Writer {
   // Preferences are complete snapshots. Replace only an unsent one at the
   // tail so edits keep their order and a retry always reuses its original body.
   preferences(fields: Fields) {
+    if (this.blocked && !this.retryable) return;
     const tail = this.queue.at(-1);
     if (tail && !tail.submit && tail.commands[0]?.action === "prefs")
       tail.commands[0].fields = fields;
@@ -99,11 +106,13 @@ export class Writer {
     this.timer = setTimeout(() => void this.drain(), 200);
   }
   retry() {
-    this.blocked = false;
+    if (!this.retryable) return;
+    this.failure = 0;
     void this.drain();
   }
   send = (commands: Change[], after?: () => void) =>
     new Promise<boolean>((done) => {
+      if (this.blocked && !this.retryable) return done(false);
       this.queue.push({ commands, after, done });
       void this.drain();
     });
@@ -119,10 +128,16 @@ export class Writer {
         fresh = await item.submit();
       } catch (e) {
         const status = e instanceof RequestError ? e.status : 500;
-        if (status === 422 || status === 400) {
+        if ([400, 413, 422].includes(status)) {
           this.queue.shift();
           item.done?.(false);
-        } else this.blocked = true;
+        } else {
+          this.failure = status;
+          // A stale workspace cannot be retried. Release pending forms
+          // without running success callbacks or replaying their writes.
+          if (!this.retryable)
+            for (const pending of this.queue.splice(0)) pending.done?.(false);
+        }
         this.fail(status);
         if (this.blocked) break;
         continue;

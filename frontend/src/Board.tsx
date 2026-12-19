@@ -9,6 +9,8 @@ import {
 import { Icon, Button, Badge, Logo, useT } from "./ui";
 import {
   tabs,
+  filterKeys,
+  moveVisible,
   view,
   london,
   sources,
@@ -110,29 +112,6 @@ function Popup({ menu, close }: { menu: Menu; close: () => void }) {
     </div>
   );
 }
-const filters = [
-  "company",
-  "position",
-  "industry",
-  "status",
-  "priority",
-  "stage",
-  "year",
-  "location",
-  "source",
-  "referralPerson",
-  "department",
-  "team",
-  "grade",
-  "interviewFormat",
-  "from",
-  "to",
-  "salary",
-  "currency",
-  "sort",
-  "query",
-  "quick",
-];
 export function Board({
   state,
   p,
@@ -229,12 +208,28 @@ export function Board({
     unique(
       state.rows.filter((r) => r.kind === kind).map((r) => r.fields[key]),
     ).sort((a, b) => a.localeCompare(b));
-  function order(row: Row, to: number) {
-    const ids = get(row.parent || row.kind).map((r) => r.id);
-    if (to < 0 || to >= ids.length) return;
-    ids.splice(ids.indexOf(row.id), 1);
-    ids.splice(to, 0, row.id);
-    void commit([{ action: "order", id: row.id, order: ids }]);
+  const chronological = p.quick === tabs[2];
+  function movable(row: Row) {
+    if (
+      (row.kind === "company" && p.sort === "name") ||
+      (row.kind === "stage" && chronological)
+    )
+      return [];
+    return visible.filter(
+      (other) =>
+        other.kind === row.kind &&
+        other.parent === row.parent &&
+        (other.fields.pinned === "true") === (row.fields.pinned === "true"),
+    );
+  }
+  function move(row: Row, target: Row) {
+    const order = moveVisible(
+      get(row.parent || row.kind),
+      movable(row),
+      row.id,
+      target.id,
+    );
+    if (order) void commit([{ action: "order", id: row.id, order }]);
   }
   function context(
     e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
@@ -251,7 +246,8 @@ export function Board({
           fields: { [key]: f[key] === "true" ? "false" : "true" },
         },
       ]);
-    const at = get(r.parent || kind).indexOf(r);
+    const siblings = movable(r),
+      at = siblings.indexOf(r);
     const actions: Action[] = [["Open details", "edit", () => editRow(r)]];
     if (kind === "company")
       actions.push(
@@ -288,16 +284,16 @@ export function Board({
             },
           ]),
       ]);
-    actions.push(
-      [
-        f.hidden === "true" ? "Show" : "Hide",
-        f.hidden === "true" ? "eye" : "eyeoff",
-        () => flip("hidden"),
-      ],
-      ["Move up", "up", () => order(r, at - 1)],
-      ["Move down", "down", () => order(r, at + 1)],
-      ["Delete", "trash", () => remove(r)],
-    );
+    actions.push([
+      f.hidden === "true" ? "Show" : "Hide",
+      f.hidden === "true" ? "eye" : "eyeoff",
+      () => flip("hidden"),
+    ]);
+    if (at > 0)
+      actions.push(["Move up", "up", () => move(r, siblings[at - 1])]);
+    if (at >= 0 && at < siblings.length - 1)
+      actions.push(["Move down", "down", () => move(r, siblings[at + 1])]);
+    actions.push(["Delete", "trash", () => remove(r)]);
     const point =
       "clientX" in e && e.type === "contextmenu"
         ? { x: e.clientX, y: e.clientY }
@@ -420,8 +416,9 @@ export function Board({
             activate();
           }
         }}
-        draggable={stage}
+        draggable={stage && !chronological}
         onDragStart={(e) => {
+          if (!stage || chronological) return;
           drag.current = r;
           e.dataTransfer.setData("text/plain", id);
           e.currentTarget.classList.add("dragging");
@@ -441,7 +438,7 @@ export function Board({
           e.preventDefault();
           e.currentTarget.classList.remove("dropmark");
           if (stage && drag.current?.parent === r.parent && drag.current)
-            order(drag.current, get(r.parent!).indexOf(r));
+            move(drag.current, r);
         }}
       >
         <div className="name">
@@ -574,81 +571,91 @@ export function Board({
           </button>
         </div>
       </div>
-      <div className={"filters " + (p.filters ? "show" : "")} id="filters">
-        {select("Company", "company", vals("company", "name"))}
-        {select("Position", "position", vals("application", "name"))}
-        {select("Status", "status", [
-          ...companyStatuses,
-          ...appStatuses,
-          ...stageStatuses,
-          ...(state.vocab.statuses || []),
-        ])}
-        {select("Industry", "industry", [
-          ...industries,
-          ...vals("company", "industry"),
-        ])}
-        {select("Priority", "priority", priorities)}
-        {select(
-          "Year",
-          "year",
-          unique(state.rows.map((r) => r.fields.date?.slice(0, 4))).sort(
-            (a, b) => a.localeCompare(b),
-          ),
-        )}
-        {select("Stage type", "stage", [...types, ...vals("stage", "name")])}
-        {select("Interview format", "interviewFormat", interviewFormats)}
-        {select("Location", "location", vals("application", "location"))}
-        {select("Application source", "source", sources)}
-        {select(
-          "Referral person",
-          "referralPerson",
-          vals("application", "referralPerson"),
-        )}
-        {select("Department", "department", vals("application", "department"))}
-        {select("Team", "team", vals("application", "team"))}
-        {select("Grade", "grade", vals("application", "grade"))}
-        <label>
-          {t("Sort")}
-          <select
-            value={p.sort || "manual"}
-            onChange={(e) => change({ sort: e.target.value })}
-          >
-            <option value="manual">{t("Manual order")}</option>
-            <option value="name">{t("Company name")}</option>
-          </select>
-        </label>
-        {["from", "to", "salary"].map((k, i) => (
-          <label key={k}>
-            {t(["From", "To", "Min salary"][i])}
-            <input
-              type={i === 2 ? "number" : "date"}
-              min={i === 2 ? 0 : undefined}
-              placeholder={i === 2 ? "GBP" : undefined}
-              style={i === 2 ? { width: 100 } : undefined}
-              value={p[k] || ""}
-              onChange={(e) => filter(k, e.target.value)}
-            />
-          </label>
-        ))}
-        {p.salary && (
+      {p.filters && (
+        <div className="filters" id="filters">
+          {select("Company", "company", vals("company", "name"))}
+          {select("Position", "position", vals("application", "name"))}
+          {select("Status", "status", [
+            ...companyStatuses,
+            ...appStatuses,
+            ...stageStatuses,
+            ...(state.vocab.statuses || []),
+          ])}
+          {select("Industry", "industry", [
+            ...industries,
+            ...vals("company", "industry"),
+          ])}
+          {select("Priority", "priority", priorities)}
+          {select(
+            "Year",
+            "year",
+            unique(state.rows.map((r) => r.fields.date?.slice(0, 4))).sort(
+              (a, b) => a.localeCompare(b),
+            ),
+          )}
+          {select("Stage type", "stage", [...types, ...vals("stage", "name")])}
+          {select("Interview format", "interviewFormat", interviewFormats)}
+          {select("Location", "location", vals("application", "location"))}
+          {select("Application source", "source", sources)}
+          {select(
+            "Referral person",
+            "referralPerson",
+            vals("application", "referralPerson"),
+          )}
+          {select(
+            "Department",
+            "department",
+            vals("application", "department"),
+          )}
+          {select("Team", "team", vals("application", "team"))}
+          {select("Grade", "grade", vals("application", "grade"))}
           <label>
-            {t("Currency")}
+            {t("Sort")}
             <select
-              value={p.currency || "GBP"}
-              onChange={(e) => filter("currency", e.target.value)}
+              value={p.sort || "manual"}
+              onChange={(e) => change({ sort: e.target.value })}
             >
-              {unique(["GBP", ...vals("application", "currency")]).map((s) => (
-                <option key={s}>{s}</option>
-              ))}
+              <option value="manual">{t("Manual order")}</option>
+              <option value="name">{t("Company name")}</option>
             </select>
           </label>
-        )}
-        <Button
-          label="Reset"
-          icon="x"
-          click={() => change(Object.fromEntries(filters.map((k) => [k, ""])))}
-        />
-      </div>
+          {["from", "to", "salary"].map((k, i) => (
+            <label key={k}>
+              {t(["From", "To", "Min salary"][i])}
+              <input
+                type={i === 2 ? "number" : "date"}
+                min={i === 2 ? 0 : undefined}
+                placeholder={i === 2 ? "GBP" : undefined}
+                style={i === 2 ? { width: 100 } : undefined}
+                value={p[k] || ""}
+                onChange={(e) => filter(k, e.target.value)}
+              />
+            </label>
+          ))}
+          {p.salary && (
+            <label>
+              {t("Currency")}
+              <select
+                value={p.currency || "GBP"}
+                onChange={(e) => filter("currency", e.target.value)}
+              >
+                {unique(["GBP", ...vals("application", "currency")]).map(
+                  (s) => (
+                    <option key={s}>{s}</option>
+                  ),
+                )}
+              </select>
+            </label>
+          )}
+          <Button
+            label="Reset"
+            icon="x"
+            click={() =>
+              change(Object.fromEntries(filterKeys.map((k) => [k, ""])))
+            }
+          />
+        </div>
+      )}
       <div className="table" style={{ "--cols": cols } as React.CSSProperties}>
         <div className="table-inner">
           <div className="row head">

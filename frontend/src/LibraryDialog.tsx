@@ -1,6 +1,17 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import { X } from "lucide-react";
 import { useT } from "./ui";
+
+// An open native dialog makes buttons outside it inert, including Retry.
+export const AlertHost = createContext<
+  (host: HTMLDialogElement | null) => void
+>(() => {});
 
 export function LibraryDialog({
   title,
@@ -13,16 +24,21 @@ export function LibraryDialog({
   children: ReactNode;
   busy?: boolean;
 }) {
+  const register = useContext(AlertHost);
   const ref = useRef<HTMLDialogElement>(null),
     t = useT();
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    register(dialog);
     dialog
       .querySelector<HTMLInputElement>("input[type=text]")
       ?.focus({ preventScroll: true });
-    return () => dialog.close();
-  }, []);
+    return () => {
+      register(null);
+      dialog.close();
+    };
+  }, [register]);
   return (
     <dialog
       ref={ref}
