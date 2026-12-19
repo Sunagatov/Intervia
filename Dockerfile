@@ -16,10 +16,12 @@ RUN mvn -B -ntp package -DskipTests
 
 # eclipse-temurin:25-jre-noble
 FROM eclipse-temurin@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
+ARG REVISION
+# Refresh security fixes on every release of the pinned runtime.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
-ARG REVISION
 LABEL org.opencontainers.image.revision=$REVISION
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /build/backend/target/intervia-1.0.0.jar app.jar
