@@ -647,6 +647,9 @@
   min-height: 32px;
   padding: 6px 10px;
 }
+.library .member-status {display:block;margin-top:4px;color:var(--muted);font-weight:400;}
+.library .decision b {min-width:0;overflow-wrap:anywhere;}
+.library dialog input[type="email"],
 .library dialog input[type="text"] {
   min-width: 0;
   width: 100%;

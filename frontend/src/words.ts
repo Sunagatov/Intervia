@@ -207,9 +207,25 @@ export const ru: Record<string, string> = {
   Password: "Пароль",
   Email: "Эл. почта",
   "Continue with Google": "Войти через Google",
-  "Only the owner's Google account can sign in.":
-    "Войти можно только с аккаунтом Google владельца.",
-  "Or sign in with a password": "Или войдите с паролем",
+  "Access is by invitation only.": "Вход только по приглашению.",
+  "Administrator password": "Пароль администратора",
+  "Member access": "Управление доступом",
+  "Google account email": "Почта аккаунта Google",
+  "Only approved Google accounts can sign in. Use a Gmail or Google Workspace address. No email is sent.":
+    "Вход доступен только одобренным аккаунтам Google. Укажите адрес Gmail или Google Workspace. Письмо не отправляется.",
+  "Only you have access.": "Доступ есть только у вас.",
+  "Revoke access and keep this tracker?":
+    "Отозвать доступ, сохранив данные пользователя?",
+  "Could not load access settings.": "Не удалось загрузить настройки доступа.",
+  "Access change failed. Check the address and reload.":
+    "Не удалось изменить доступ. Проверьте адрес и обновите страницу.",
+  Revoke: "Отозвать",
+  "Restore access": "Восстановить доступ",
+  Revoked: "Доступ отозван",
+  Invited: "Приглашён",
+  Allow: "Разрешить",
+  "Member submission": "Предложено пользователем",
+  "Approve remaining visible names": "Одобрить остальные видимые названия",
   "Google sign-in failed. Please try again.":
     "Не удалось войти через Google. Попробуйте ещё раз.",
   "Sign-in denied.": "Не удалось войти.",
@@ -349,8 +365,8 @@ export const ru: Record<string, string> = {
   "Share only this name in the catalogue?":
     "Добавить в каталог только это название?",
   "Reject this submission?": "Отклонить заявку?",
-  "New companies remain private until approved.":
-    "Новые компании видны только вам до одобрения.",
+  "The administrator can review this name. Your tracker details stay private.":
+    "Администратор может проверить название. Данные вашего трекера остаются личными.",
   "Add to board": "Добавить на доску",
   Add: "Добавить",
   "New application status": "Новый статус отклика",
@@ -458,8 +474,8 @@ export const ru: Record<string, string> = {
   "No email": "Без почты",
   Menu: "Меню",
   Undo: "Отменить",
-  "Approving shares only the company name. Other details stay private.":
-    "Публикуется только название компании. Остальные данные остаются личными.",
+  "Approval shares the company name and any administrator-provided logo. Tracker details stay private.":
+    "В каталог попадают только название и логотип от администратора. Данные трекера остаются личными.",
   "That name is already in use.": "Это название уже используется.",
   "Sort A–Z": "По алфавиту",
   "Filter by": "Показать",

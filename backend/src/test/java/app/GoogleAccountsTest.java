@@ -18,7 +18,10 @@ class GoogleAccountsTest {
 
   @Test
   void ownerWithoutPinnedSubjectRequiresExactVerifiedGmail() {
-    var gmail = new GoogleAccounts("example@gmail.com", "");
+    var members = org.mockito.Mockito.mock(Members.class);
+    org.mockito.Mockito.when(members.signIn(org.mockito.ArgumentMatchers.any()))
+        .thenThrow(new OAuth2AuthenticationException("access_denied"));
+    var gmail = new GoogleAccounts("example@gmail.com", "", members);
     var account = gmail.principal(token("Example@gmail.com", true));
     assertTrue(
         account.getAuthorities().stream().anyMatch(a -> "ROLE_OWNER".equals(a.getAuthority())));
@@ -28,7 +31,7 @@ class GoogleAccountsTest {
     for (var other : java.util.List.of("example+other@gmail.com", "other@gmail.com")) {
       assertThrows(OAuth2AuthenticationException.class, () -> gmail.principal(token(other, true)));
     }
-    var thirdParty = new GoogleAccounts("example@example.test", "");
+    var thirdParty = new GoogleAccounts("example@example.test", "", members);
     assertThrows(
         OAuth2AuthenticationException.class,
         () -> thirdParty.principal(token("example@example.test", true)));

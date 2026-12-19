@@ -7,7 +7,7 @@ import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 
 // Spring verifies the signature, client, issuer, expiry and nonce before account selection.
-record GoogleAccounts(String ownerEmail, String ownerSubject) {
+record GoogleAccounts(String ownerEmail, String ownerSubject, Members members) {
   static final String ISSUER = "https://accounts.google.com";
 
   DefaultOidcUser principal(OidcIdToken token) {
@@ -20,7 +20,10 @@ record GoogleAccounts(String ownerEmail, String ownerSubject) {
         || email.isBlank()
         || !Boolean.TRUE.equals(token.getEmailVerified())) throw denied();
 
-    if (!ownerEmail.equalsIgnoreCase(email)) throw denied();
+    if (!ownerEmail.equalsIgnoreCase(email)) {
+      if (ownerSubject.equals(sub)) throw denied();
+      return members.signIn(token);
+    }
     // Without a pinned Google subject, only Google-managed Gmail addresses qualify.
     if (ownerSubject.isBlank() ? !ownerEmail.endsWith("@gmail.com") : !ownerSubject.equals(sub))
       throw denied();

@@ -12,6 +12,7 @@ import com.sun.net.httpserver.*;
 import java.io.IOException;
 import java.net.*;
 import java.net.http.*;
+import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
@@ -51,12 +52,14 @@ class GoogleLoginTest {
   static final String CALLBACK = "/login/oauth2/code/google";
   static HttpServer provider;
   static RSAKey key;
+  @org.junit.jupiter.api.io.TempDir static Path logos;
   static volatile String token;
   static volatile String challenge;
   @LocalServerPort int port;
 
   @DynamicPropertySource
   static void provider(DynamicPropertyRegistry properties) throws Exception {
+    properties.add("LOGO_DIRECTORY", () -> logos.toString());
     key = new RSAKeyGenerator(2048).keyID("synthetic").generate();
     provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     provider.createContext("/keys", e -> respond(e, new JWKSet(key.toPublicJWK()).toString()));
@@ -148,6 +151,27 @@ class GoogleLoginTest {
       return request(path, null, null, 302).headers().firstValue("location").orElseThrow();
     }
 
+    JsonNode write(String commands, int expected) throws Exception {
+      long revision = get("/api/board").get("revision").asLong();
+      var result =
+          request(
+              "/api/board",
+              """
+              {"request":"%s","revision":%d,"commands":[%s]}
+              """
+                  .formatted(UUID.randomUUID(), revision, commands),
+              get("/api/session").get("csrf").asString(),
+              expected);
+      return expected == 200 ? JSON.readTree(result.body()) : null;
+    }
+
+    void grant(String email, boolean allow, int status) throws Exception {
+      post(
+          "/api/admin/members",
+          JSON.writeValueAsString(Map.of("email", email, "enabled", allow)),
+          status);
+    }
+
     void login(String sub, String email, String failure) throws Exception {
       assertTrue(get("/api/session").get("google").asBoolean());
       URI dest = URI.create(redirect("/oauth2/authorization/google"));
@@ -167,6 +191,7 @@ class GoogleLoginTest {
               .expirationTime(Date.from(now.plusSeconds(300)))
               .claim("nonce", failure.equals("nonce") ? "wrong" : params.get("nonce"))
               .claim("email", email)
+              .claim("hd", email.endsWith("@work.test") ? "work.test" : null)
               .claim("email_verified", !failure.equals("unverified"))
               .build();
       var jwt =
@@ -221,6 +246,172 @@ class GoogleLoginTest {
             failure);
         browser.request("/api/board", null, null, 401);
       }
+    }
+  }
+
+  @Test
+  void invitationsArePrivateBoundToTheGoogleSubjectAndRevocable() throws Exception {
+    String id = UUID.randomUUID().toString(), email = "test" + id + "@gmail.com";
+    try (var admin = new Browser();
+        var member = new Browser();
+        var stranger = new Browser()) {
+      stranger.request("/api/admin/members", null, null, 401);
+      stranger.login(id, email, "not-invited");
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant("OWNER@EXAMPLE.TEST", true, 422);
+      admin.grant(email.toUpperCase(Locale.ROOT), true, 200);
+      member.login(id, email, "");
+      assertFalse(member.get("/api/session").get("owner").asBoolean());
+      member.request("/api/admin/members", null, null, 403);
+      member.grant("other@gmail.com", true, 403);
+      stranger.login("another-subject", email, "wrong-sub");
+      assertEquals(0, member.get("/api/board").get("rows").size());
+      var prefs =
+          member.write(
+              """
+              {"action":"prefs","fields":{"query":"private query"}}
+              """,
+              200);
+      assertFalse(admin.get("/api/board").toString().contains("private query"));
+      admin.grant(email, false, 200);
+      assertFalse(member.get("/api/session").get("authenticated").asBoolean());
+      member.request("/api/board", null, null, 403);
+      stranger.login(id, email, "revoked");
+      admin.grant(email, true, 200);
+      member.request("/api/board", null, null, 403);
+      stranger.login(id, email, "");
+      assertEquals(prefs, stranger.get("/api/board"));
+      admin.grant(email, false, 200);
+    }
+  }
+
+  @Test
+  void membersShareApprovedCompaniesAndLogosButNeverBoardData() throws Exception {
+    String id = UUID.randomUUID().toString(),
+        email = "member" + id + "@work.test",
+        second = "other" + id + "@gmail.com";
+    String title = "Brand " + id, suggestion = "Submitted " + id;
+    UUID company = UUID.randomUUID(),
+        privateCompany = UUID.randomUUID(),
+        otherCompany = UUID.randomUUID();
+    byte[] image =
+        Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+    String key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(image));
+    Files.write(logos.resolve(key + ".webp"), image);
+    try (var admin = new Browser();
+        var member = new Browser();
+        var other = new Browser()) {
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant(email, true, 200);
+      admin.grant(second, true, 200);
+      member.login(id, email, "");
+      other.login("other" + id, second, "");
+      String create =
+          """
+          {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Watching","notes":"admin notes","logoKey":"%s"}}
+          """
+              .formatted(company, title, key);
+      member.write(create, 403);
+      admin.write(create, 200);
+      String approve =
+          """
+          {"action":"approve","id":"%s"}
+          """
+              .formatted(company);
+      member.write(approve, 403);
+      assertFalse(member.get("/api/board").toString().contains(title));
+      admin.write(approve, 200);
+      var shared = member.get("/api/board");
+      assertFalse(shared.toString().contains("admin notes"));
+      assertFalse(shared.toString().contains(company.toString()));
+      var brand =
+          shared.get("catalogue").values().stream()
+              .filter(c -> c.get("name").asString().equals(title))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(key, brand.get("details").get("logoKey").asString());
+      member.request("/api/logos/" + key, null, null, 200);
+      member.request("/api/logos/" + "c".repeat(64), null, null, 403);
+      var own =
+          member.write(
+              """
+              {"action":"create","kind":"company","id":"%s","catalog":"%s","fields":{"name":"%s","status":"Active","notes":"member notes"}},
+              {"action":"create","kind":"application","parent":"%s","id":"%s","fields":{"name":"Secret job","status":"Applied"}},
+              {"action":"create","kind":"contact","id":"%s","fields":{"name":"Private contact"}}
+              """
+                  .formatted(
+                      privateCompany,
+                      brand.get("id").asString(),
+                      title,
+                      privateCompany,
+                      UUID.randomUUID(),
+                      UUID.randomUUID()),
+              200);
+      assertEquals(key, own.get("rows").get(0).get("fields").get("logoKey").asString());
+      assertEquals(0, other.get("/api/board").get("rows").size());
+      other.write(
+          """
+          {"action":"edit","id":"%s","fields":{"notes":"bad edit"}}
+          """
+              .formatted(privateCompany),
+          404);
+      admin.write(
+          """
+          {"action":"edit","id":"%s","fields":{"notes":"bad edit"}}
+          """
+              .formatted(privateCompany),
+          404);
+      member.write(
+          """
+          {"action":"profile","id":"%s","fields":{"industry":"Food"}}
+          """
+              .formatted(privateCompany),
+          403);
+      member.write(
+          """
+          {"action":"create","kind":"company","id":"%s","fields":{"name":"%s","status":"Active","notes":"private suggestion notes"}}
+          """
+              .formatted(otherCompany, suggestion),
+          200);
+      member.write(
+          """
+          {"action":"approve","id":"%s"}
+          """
+              .formatted(otherCompany),
+          403);
+      var adminBoard = admin.get("/api/board");
+      for (String secret :
+          List.of(
+              "member notes",
+              "Secret job",
+              "Private contact",
+              "private suggestion notes",
+              otherCompany.toString(),
+              email)) assertFalse(adminBoard.toString().contains(secret));
+      assertFalse(other.get("/api/board").toString().contains(suggestion));
+      String proposal = adminBoard.get("proposals").get(0).get("id").asString();
+      String decision =
+          """
+          {"action":"approve","kind":"proposal","id":"%s"}
+          """;
+      member.write(
+          """
+          {"action":"edit","id":"%s","fields":{"name":"Updated %s"}}
+          """
+              .formatted(otherCompany, suggestion),
+          200);
+      admin.write(decision.formatted(proposal), 422);
+      var fresh = admin.get("/api/board").get("proposals").get(0);
+      assertEquals("Updated " + suggestion, fresh.get("name").asString());
+      admin.write(decision.formatted(fresh.get("id").asString()), 200);
+      assertTrue(other.get("/api/board").toString().contains("Updated " + suggestion));
+      var mine = member.get("/api/board");
+      assertTrue(mine.toString().contains("private suggestion notes"));
+      assertTrue(mine.toString().contains("member notes"));
+      assertEquals("approved", mine.get("rows").get(3).get("review").asString());
+      admin.grant(email, false, 200);
+      member.request("/api/logos/" + key, null, null, 403);
+      admin.grant(second, false, 200);
     }
   }
 }

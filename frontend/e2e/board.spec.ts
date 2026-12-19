@@ -337,7 +337,9 @@ test("private company profiles preserve aliases, use local logos and fall back s
   await expect(p.locator("#f-aliases")).toHaveValue(alias);
 });
 
-test("Owner Google sign-in appears only when configured", async ({ page }) => {
+test("Invite-only Google sign-in appears only when configured", async ({
+  page,
+}) => {
   await page.goto("/");
   const google = page.getByRole("link", { name: "Continue with Google" });
   await expect(page.locator("[name=password]")).toBeVisible();
@@ -364,7 +366,7 @@ test("Owner Google sign-in appears only when configured", async ({ page }) => {
         .evaluate((el) => getComputedStyle(el).borderColor),
     );
   }
-  await expect(page.getByText(/Only the owner/)).toBeVisible();
+  await expect(page.getByText(/Access is by invitation only/)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText(
     "Google sign-in failed. Please try again.",
   );
@@ -664,4 +666,45 @@ test("moving in filtered results skips unrelated companies and respects name sor
   await p.locator("#filters").getByLabel("Sort").selectOption("manual");
   await p.getByRole("button", { name: "Filters", exact: true }).click();
   await idle(p);
+});
+
+test("administrator can allow, revoke and restore access without sending mail", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.locator("#nav button").last().click();
+  await p.getByRole("button", { name: "Member access" }).click();
+  const dialog = p.getByRole("dialog");
+  const address = "invite" + unique() + "@gmail.com";
+  await dialog.getByLabel("Google account email").fill(address);
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+  const row = dialog.locator(".decision").filter({ hasText: address });
+  await expect(row).toContainText("Invited");
+  p.once("dialog", (d) => d.accept());
+  await row.getByText("Revoke", { exact: true }).click();
+  await expect(row).toContainText("Revoked");
+  await row.getByText("Restore access").click();
+  await expect(row).toContainText("Invited");
+  await p.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("member navigation hides access management and moderation", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.route("**/api/session", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({
+      response: res,
+      json: { ...(await res.json()), owner: false, authenticated: true },
+    });
+  });
+  await p.reload();
+  await p.locator("#nav button").nth(1).click();
+  await expect(p.locator(".directoryList")).toBeVisible();
+  await expect(p.locator(".review")).toHaveCount(0);
+  await p.locator("#nav button").last().click();
+  await expect(p.getByText("Sign out", { exact: true })).toBeVisible();
+  await expect(p.getByText("Member access", { exact: true })).toHaveCount(0);
 });

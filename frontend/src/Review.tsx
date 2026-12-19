@@ -27,7 +27,11 @@ export function Review({
   async function save() {
     setSaving(true);
     setError(false);
-    const decisions = selected.map(({ id }) => ({ id, action: choices[id] }));
+    const decisions = selected.map(({ id, review }) => ({
+      id,
+      kind: review === "proposal" ? "proposal" : undefined,
+      action: choices[id],
+    }));
     if (await commit(decisions)) close();
     else {
       setSaving(false);
@@ -38,7 +42,7 @@ export function Review({
     <LibraryDialog title="Company names" close={close} busy={saving}>
       <p>
         {t(
-          "Approving shares only the company name. Other details stay private.",
+          "Approval shares the company name and any administrator-provided logo. Tracker details stay private.",
         )}
       </p>
       {pending.length > 0 ? (
@@ -52,12 +56,33 @@ export function Review({
       ) : (
         <p>{t("All caught up")}</p>
       )}
+      {visible.length > 1 && (
+        <button
+          type="button"
+          className="btn"
+          disabled={saving}
+          onClick={() => {
+            const next = { ...choices };
+            for (const row of visible) next[row.id] ??= "approve";
+            setChoices(next);
+          }}
+        >
+          {t("Approve remaining visible names")}
+        </button>
+      )}
       <div className="options">
         {!visible.length && pending.length > 0 && <p>{t("No matches")}</p>}
         {visible.map((row) => (
           <div className="line decision" key={row.id}>
             <Avatar row={row} />
-            <b>{row.fields.name}</b>
+            <b>
+              {row.fields.name}
+              {row.review === "proposal" && (
+                <small className="member-status">
+                  {t("Member submission")}
+                </small>
+              )}
+            </b>
             {choices[row.id] ? (
               <>
                 <small>

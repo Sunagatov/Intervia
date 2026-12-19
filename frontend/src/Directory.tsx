@@ -66,7 +66,16 @@ export function Directory({
     list = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null);
   const { query, filter, sorted, selected, opened } = view;
-  const pending = data.catalogue.filter((c) => c.review === "pending");
+  const pending = [
+    ...data.catalogue.filter((c) => c.review === "pending"),
+    ...state.proposals.map(({ id, name }) => ({
+      id,
+      kind: "company" as const,
+      fields: { name },
+      links: [],
+      review: "proposal",
+    })),
+  ];
   const subtitle = (r: Row) =>
     company
       ? t(

@@ -151,3 +151,12 @@ export class Writer {
     this.running = false;
   }
 }
+
+export type Member = { email: string; enabled: boolean; joined: boolean };
+export async function members(
+  change?: Pick<Member, "email" | "enabled">,
+): Promise<Member[]> {
+  return (
+    await request("/api/admin/members", change && JSON.stringify(change))
+  ).json();
+}

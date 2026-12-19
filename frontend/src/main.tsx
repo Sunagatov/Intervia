@@ -99,13 +99,9 @@ function SignIn({
               </svg>
               {t("Continue with Google")}
             </a>
-            <p className="signup-note">
-              {t("Only the owner's Google account can sign in.")}
-            </p>
+            <p className="signup-note">{t("Access is by invitation only.")}</p>
             {session.password && (
-              <div className="auth-divider">
-                {t("Or sign in with a password")}
-              </div>
+              <div className="auth-divider">{t("Administrator password")}</div>
             )}
           </>
         )}
@@ -344,6 +340,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
                 />
               ) : page === "settings" ? (
                 <Settings
+                  owner={owner}
                   state={state}
                   prefs={prefs}
                   change={change}

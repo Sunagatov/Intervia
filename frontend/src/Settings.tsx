@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import {
+  UserRoundCog,
   Sun,
   Globe,
   Clock,
@@ -24,6 +25,7 @@ import {
 } from "./model";
 import { appStatuses, types, industries } from "./words";
 import { useT } from "./ui";
+import { Members } from "./Members";
 import { LibraryDialog } from "./LibraryDialog";
 
 const groups = [
@@ -143,6 +145,7 @@ function Options({
 }
 
 export function Settings({
+  owner,
   state,
   prefs,
   change,
@@ -150,6 +153,7 @@ export function Settings({
   exchange,
   signout,
 }: {
+  owner: boolean;
   state: State;
   prefs: Fields;
   change: (f: Fields) => void;
@@ -158,6 +162,7 @@ export function Settings({
   signout: () => void;
 }) {
   const t = useT();
+  const [manage, setManage] = useState(false);
   const [group, setGroup] = useState<(typeof groups)[number]>(),
     [leaving, setLeaving] = useState(false);
   const row = (
@@ -243,9 +248,12 @@ export function Settings({
         <div className="settingsgroup">
           {row("Import CSV", Download, "sky", () => exchange("import"))}
           {row("Export CSV", Upload, "lavender", () => exchange("export"))}
+          {owner &&
+            row("Member access", UserRoundCog, "purple", () => setManage(true))}
           {row("Sign out", LogOut, "red", () => setLeaving(true))}
         </div>
       </section>
+      {manage && owner && <Members close={() => setManage(false)} />}
       {group && (
         <Options
           group={group}

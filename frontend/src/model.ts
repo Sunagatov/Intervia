@@ -17,6 +17,7 @@ export type State = {
   vocab: Record<string, string[]>;
   rows: Row[];
   catalogue: Catalogue[];
+  proposals: { id: string; name: string }[];
 };
 export type Change = {
   action: string;

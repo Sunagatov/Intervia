@@ -1,7 +1,6 @@
 package app;
 
 import java.util.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.*;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,17 +14,18 @@ import org.springframework.web.server.ResponseStatusException;
 class Api {
   private final Board board;
   private final JdbcTemplate db;
-  private final UUID owner;
+  private final Members members;
 
-  Api(Board board, JdbcTemplate db, @Value("${OWNER_ID}") UUID owner) {
+  Api(Board board, JdbcTemplate db, Members members) {
     this.board = board;
     this.db = db;
-    this.owner = owner;
+    this.members = members;
   }
 
   private UUID owner(Authentication session) {
-    if (Access.isOwner(session)) return owner;
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    return members
+        .workspace(session)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
   }
 
   @GetMapping("/health")
@@ -42,7 +42,18 @@ class Api {
   @PostMapping("/board")
   State post(Authentication user, @RequestBody Change change) {
     try {
-      return board.write(owner(user), change);
+      var workspace = owner(user);
+      if (!Access.isOwner(user)
+          && change.commands() != null
+          && change.commands().stream()
+              .anyMatch(
+                  c ->
+                      c != null
+                          && (c.review()
+                              || "profile".equals(c.action())
+                              || (c.fields() != null && c.fields().containsKey("logoKey")))))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      return board.write(workspace, change);
     } catch (OptimisticLockingFailureException e) {
       throw new ResponseStatusException(HttpStatus.CONFLICT);
     } catch (EmptyResultDataAccessException | NoSuchElementException e) {

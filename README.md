@@ -54,7 +54,7 @@
 
 Intervia keeps a job search organised around **companies → applications → interview stages**. Each application has its own timeline, contacts and notes, even when you apply for several roles at the same company.
 
-In **Contacts** and **Companies**, press `/` to search. Choose a name to see linked applications and interview stages. On a phone, **Back** returns to the same search and scroll position. Owners can stage company name approvals under **Review** and undo them before choosing **Save decisions**. Intervia saves all selected decisions together. Only approved names enter the shared catalogue.
+In **Contacts** and **Companies**, press `/` to search. Choose a name to see linked applications and interview stages. On a phone, **Back** returns to the same search and scroll position. The administrator can stage company approvals under **Review** and undo them before choosing **Save decisions**. Intervia saves all selected decisions together. Only approved names and administrator-provided logos enter the shared catalogue.
 
 Use **Settings** to follow the system theme or choose light or dark mode, switch languages, manage interview options and import or export CSV files.
 
@@ -62,7 +62,7 @@ Use **Department**, **Team** and **Grade** to distinguish positions. Enter a **R
 
 Open **Upcoming interviews** to prepare for the next round. Choose an **Interview format** for each stage. After the interview, record the questions, score and feedback. Use **Waiting for feedback** to find the applications that need a follow-up.
 
-The owner can sign in with a password. When [Google sign-in](#google) is enabled, only the owner can sign in with their verified Google account. The [local setup](#quick-start) gives you your own empty board.
+Access is by invitation only. The administrator can use a password or [Google sign-in](#google). Invited members use Google and get their own private trackers. The [local setup](#quick-start) gives you your own empty board.
 
 ---
 
@@ -177,7 +177,7 @@ When you are finished with the disposable board, `docker rm -fv intervia-readme-
 - **[Organise the board](frontend/src/Board.tsx)** – Pin a company, hide a row or use Shift+F10 to open its menu. Manual moves keep hidden and filtered rows in place. Duplicate a stage to reuse its details and contact links.
 - **[Find an application](frontend/src/model.ts)** – Combine location, status, source and date filters. When only an interview stage matches the search or status, its date must fall inside the selected range. Salary thresholds use the selected currency. Custom statuses can count as active or closed.
 - **[Explore company profiles](frontend/src/Editor.tsx)** – Search by current or former names, see the company logo and open its website or careers page. Links open in a new tab without sending the tracker address.
-- **[Manage companies](backend/src/main/java/app/Board.java)** – Add a catalogue company or keep a new entry private while pending. Approval shares only the company name. Removing a personal entry preserves the catalogue.
+- **[Manage companies](backend/src/main/java/app/Board.java)** – Add a catalogue company or propose a new name. The administrator sees pending names. A member’s personal company details stay private. Removing a personal entry preserves the catalogue.
 - **[Schedule interviews](backend/src/main/java/app/Rules.java)** – Dates can stand alone. Times follow Europe/London. The spring clock change skips an hour, and both occurrences of an autumn minute display the same local time.
 - **[Customise the view](frontend/src/main.tsx)** – Switch between English and Russian or light and dark mode. Print the visible board.
 
@@ -209,14 +209,16 @@ The [React client](frontend/src/transport.ts) and [Spring controllers](backend/s
 |---|---|---|
 | GET | `/api/health` | Check database connectivity without exposing board data. |
 | GET | `/api/session` | Read sign-in options, authentication state and the CSRF token. |
-| GET | `/oauth2/authorization/google` | Begin owner Google sign-in when enabled. |
+| GET | `/oauth2/authorization/google` | Begin invite-only Google sign-in when enabled. |
 | POST | `/login` | Submit form fields `username` (the owner email) and `password`. |
 | GET | `/api/board` | Load the signed-in user's records, catalogue, preferences and revision. |
-| GET | [`/api/logos/{key}`](backend/src/main/java/app/Logos.java) | Read a private WebP icon as the signed-in owner. |
+| GET | [`/api/logos/{key}`](backend/src/main/java/app/Logos.java) | Members can read approved catalogue icons. The administrator can also read unpublished icons. |
 | POST | `/api/board` | Apply `commands` with a `revision` and a UUID in `request`. |
+| GET | `/api/admin/members` | List invitations and membership status as the administrator. |
+| POST | `/api/admin/members` | Allow or revoke by sending an email address and a boolean `enabled` as the administrator. |
 | POST | `/logout` | Invalidate the session and clear its cookie. |
 
-A `profile` command updates an existing company by ID. Its `fields` may contain `name`, `aliases`, `industry`, `website`, `careers` and `logoKey`. A batch of profiles succeeds or fails as one revision. It leaves applications, contacts and interview stages intact.
+An administrator-only `profile` command updates an existing company by ID. Its `fields` may contain `name`, `aliases`, `industry`, `website`, `careers` and `logoKey`. A batch of profiles succeeds or fails as one revision. It leaves applications, contacts and interview stages intact.
 
 The optional logo mirror uses a read-only directory (`LOGO_DIRECTORY`, default `/app/company-logos`). Each file is named `<sha256>.webp` and limited to 64 KiB. PostgreSQL stores the digest. The client requests images from Intervia and shows initials if an image is missing. Keep company files, private bucket credentials and the mirror outside source control.
 
@@ -224,13 +226,20 @@ A missing session on a board read returns `401`. An invalid CSRF token returns `
 
 <a id="google"></a>
 
-### Owner Google sign-in
+### Invite-only Google sign-in
 
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create a **Web application** OAuth client. Register the exact HTTPS redirect URI `https://your-host/login/oauth2/code/google`. Set the audience and add test users if the app is in testing.
 2. Store the client ID and secret in the server's secret manager. Set `ORIGIN` to the HTTPS origin without a trailing slash. Enable the `google` profile and restart the server. Leave this profile off for password-only access.
-3. Choose **Continue with Google**. Only the configured owner can open the board. Both sign-in methods use the same workspace. Earlier member data is preserved and inaccessible.
+3. Sign in as the administrator and open **Settings → Member access**. Enter an exact Gmail or Google Workspace address and choose **Allow**. Intervia sends no email. Share the site address separately. With an empty list, only the administrator has access.
+4. Members choose **Continue with Google**. The first sign-in binds the invitation to the verified Google subject and a new workspace. Revoke access to block subsequent requests, including from existing sessions. Restoring access keeps the same tracker and requires a fresh sign-in.
 
-Spring Security verifies the ID token and the authorization code flow uses PKCE, state and a nonce. The app requests only `openid` and `email`. The verified email must match the configured owner. A configured subject must also match. The configured owner retains the password workspace. Only the owner can approve catalogue names or read the private logo mirror.
+Spring Security validates the ID token, PKCE, state and nonce with the `openid` and `email` scopes. A Workspace invitation also requires the Google hosted domain to match. The configured owner stays the sole administrator. The owner's Google and password logins both use the original `OWNER_ID`.
+
+### What members share
+
+Each tracker has its own companies, applications, interview history, contacts, notes, preferences and exports. Administrators cannot open member boards. Under **Companies → Review**, the administrator receives submitted names and review identifiers. Submitters' private fields and identities are excluded from the queue. Approvals publish names and any administrator-provided logos. **Approve remaining visible names** stages the current search results and leaves earlier choices intact. **Save decisions** applies them together. Refresh an open board after a review.
+
+The migration adds an empty membership table and opaque review identifiers. It leaves pending companies pending. Before switching versions, apply the separate runtime grants for membership access and catalogue logo updates. Preserve the original owner ID and credentials.
 
 <details>
 <summary><strong>Owner configuration and deployment</strong></summary>
@@ -256,7 +265,7 @@ Use HTTPS and secure cookies outside loopback. Allow only the reverse proxy to r
 
 ## 🧪 Testing
 
-Run these checks from the repository root after building the frontend. The database suite includes [a local OpenID Connect provider](backend/src/test/java/app/GoogleLoginTest.java) that exercises signed tokens, callback failures, owner access, logout and rejection of unrelated Google accounts. It needs no external credentials.
+Run these checks from the repository root after building the frontend. The database suite includes [a local OpenID Connect provider](backend/src/test/java/app/GoogleLoginTest.java) that exercises signed tokens, callback failures, owner and invited access, workspace isolation, shared logos, moderation, revocation, logout and rejection of unrelated Google accounts. It needs no external credentials.
 
 ```bash
 npm --prefix frontend run lint

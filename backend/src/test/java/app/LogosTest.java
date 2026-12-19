@@ -13,7 +13,7 @@ class LogosTest {
   @Test
   void ownerOnlyBoundedAndContentAddressed(@TempDir Path dir) throws Exception {
     var owner = new TestingAuthenticationToken("owner", null, "ROLE_OWNER");
-    var logos = new Logos(dir.toString());
+    var logos = new Logos(dir.toString(), org.mockito.Mockito.mock(Members.class));
     byte[] sample =
         Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
     String key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sample));

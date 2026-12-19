@@ -5,6 +5,8 @@ import static app.Rules.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.dao.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -23,12 +25,15 @@ record Entry(
 
 record Canonical(UUID id, String name, Map<String, String> details) {}
 
+record Proposal(UUID id, String name) {}
+
 record State(
     long revision,
     Map<String, String> prefs,
     Map<String, List<String>> vocab,
     List<Entry> rows,
-    List<Canonical> catalogue) {}
+    List<Canonical> catalogue,
+    List<Proposal> proposals) {}
 
 record Command(
     String action,
@@ -88,11 +93,15 @@ record Change(UUID request, long revision, List<Command> commands) {
 }
 
 @Service
+@ConditionalOnWebApplication
 class Board {
   private final JdbcTemplate db;
   private final JsonMapper json;
 
-  Board(JdbcTemplate db, JsonMapper json) {
+  private final UUID admin;
+
+  Board(JdbcTemplate db, JsonMapper json, @Value("${OWNER_ID}") UUID admin) {
+    this.admin = admin;
     this.db = db;
     this.json = json;
   }
@@ -103,11 +112,14 @@ class Board {
 
   private Entry row(ResultSet rs, int ignored) throws SQLException {
     var ids = (UUID[]) rs.getArray("links").getArray();
+    var data = fields(rs.getString("fields"));
+    String logo = rs.getString("shared_logo");
+    if (logo != null) data.put("logoKey", logo);
     return new Entry(
         rs.getObject("id", UUID.class),
         rs.getString("kind"),
         rs.getObject("parent", UUID.class),
-        fields(rs.getString("fields")),
+        data,
         List.of(ids),
         rs.getObject("catalog_id", UUID.class),
         rs.getString("state"));
@@ -130,10 +142,11 @@ class Board {
     var rows =
         db.query(
             """
-            select e.*, s.state, array(select contact_id from contact_link l
+            select e.*, s.state, c.details->>'logoKey' as shared_logo, array(select contact_id from contact_link l
               where l.owner=e.owner and l.record_id=e.id order by contact_id) as links
             from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
-            where e.owner=? order by position,id
+            left join catalogue c on e.catalog_id=c.id
+            where e.owner=? order by position,e.id
             """,
             this::row,
             owner);
@@ -150,7 +163,17 @@ class Board {
         fields(state.get("preferences").toString()),
         vocab,
         rows,
-        catalogue);
+        catalogue,
+        owner.equals(admin)
+            ? db.query(
+                """
+                select s.review_id,s.proposed_name from submission s
+                join tracker_member m on m.workspace_id=s.owner
+                where s.state='pending' and m.access_id is not null
+                order by s.proposed_name,s.review_id
+                """,
+                (r, i) -> new Proposal(r.getObject(1, UUID.class), r.getString(2)))
+            : List.of());
   }
 
   // One locked revision covers hierarchy, relationship updates and preference writes.
@@ -192,7 +215,14 @@ class Board {
     var entries = new LinkedHashMap<UUID, Entry>();
     state.rows().forEach(e -> entries.put(e.id(), e));
     if (commands.getFirst().review()) {
-      review(owner, entries, commands);
+      var own = commands.stream().filter(c -> !"proposal".equals(c.kind())).toList();
+      for (Command c : own)
+        check("pending".equals(existing(entries, c.id()).review()), "Already reviewed");
+      if (!own.isEmpty()) review(owner, own);
+      if (own.size() != commands.size()) {
+        check(owner.equals(admin), "Only the administrator can review submissions");
+        reviewMembers(commands);
+      }
       return;
     }
     for (Command c : commands) {
@@ -321,10 +351,21 @@ class Board {
           "Use the catalogue name");
     }
     validate(kind, values, state.vocab());
+    if (catalog != null && owner.equals(admin) && c.fields().containsKey("logoKey")) {
+      db.update(
+          """
+          update catalogue set details=case when ?='' then details-'logoKey'
+            else jsonb_set(details,'{logoKey}',to_jsonb(?::text)) end where id=?
+          """,
+          values.get("logoKey"),
+          values.get("logoKey"),
+          catalog);
+    }
     List<UUID> previousLinks = create ? List.of() : old.links();
     List<UUID> links = c.links() == null ? previousLinks : c.links();
     check(links.isEmpty() || Set.of("application", "stage").contains(kind), "Invalid contacts");
     for (UUID id : links) check(existing(entries, id).kind().equals("contact"), "Invalid contact");
+    if (catalog != null && !owner.equals(admin)) values.remove("logoKey");
     String body = json.writeValueAsString(values);
     if (create) {
       db.update(
@@ -356,8 +397,9 @@ class Board {
           && catalog == null
           && !values.get("name").equals(old.fields().get("name")))
         db.update(
-            "update submission set proposed_name=?,state='pending',reviewed_at=null where owner=?"
-                + " and company_id=?",
+            "update submission set"
+                + " proposed_name=?,state='pending',reviewed_at=null,review_id=gen_random_uuid()"
+                + " where owner=? and company_id=?",
             values.get("name"),
             owner,
             c.id());
@@ -419,23 +461,65 @@ class Board {
     return normal(a.get(key)).equals(normal(b.getOrDefault(key, "")));
   }
 
-  private void review(UUID owner, Map<UUID, Entry> entries, List<Command> decisions) {
-    for (Command c : decisions)
-      check("pending".equals(existing(entries, c.id()).review()), "Already reviewed");
+  // Opaque IDs change on rename. Lock affected workspaces before resolving
+  // decisions so we cannot approve a different name than the one reviewed.
+  private void reviewMembers(List<Command> decisions) {
+    var actions = new HashMap<UUID, String>();
+    for (Command c : decisions) if ("proposal".equals(c.kind())) actions.put(c.id(), c.action());
+    var groups = new LinkedHashMap<UUID, List<Command>>();
+    var submissions =
+        db.queryForList(
+            """
+            select s.owner,s.company_id,s.review_id from submission s
+            join tracker_member m on m.workspace_id=s.owner
+            join workspace w on w.owner=s.owner
+            where s.state='pending' and m.access_id is not null and s.review_id=any(?::uuid[])
+            order by s.owner for update of w,s
+            """,
+            (Object) actions.keySet().toArray(UUID[]::new));
+    check(submissions.size() == actions.size(), "Stale submission");
+    for (var row : submissions) {
+      UUID member = (UUID) row.get("owner");
+      var decision =
+          new Command(
+              actions.get(row.get("review_id")),
+              (UUID) row.get("company_id"),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null);
+      groups.computeIfAbsent(member, k -> new ArrayList<>()).add(decision);
+    }
+    groups.forEach(
+        (member, group) -> {
+          review(member, group);
+          db.update("update workspace set revision=revision+1 where owner=?", member);
+        });
+  }
 
+  private void review(UUID owner, List<Command> decisions) {
     UUID[] approved =
         decisions.stream()
             .filter(c -> "approve".equals(c.action()))
             .map(Command::id)
             .toArray(UUID[]::new);
     if (approved.length > 0) {
-      // Publish only names. A prior approval may already define the canonical spelling.
+      // Only the administrator can supply a shared logo. Never copy private fields.
       db.update(
           """
-          insert into catalogue(id,name)
-          select gen_random_uuid(), fields->>'name' from entry where owner=? and id=any(?::uuid[])
-          on conflict do nothing
+          insert into catalogue(id,name,details)
+          select gen_random_uuid(), fields->>'name',
+            case when owner=? and fields->>'logoKey' ~ '^[0-9a-f]{64}$'
+            then jsonb_build_object('logoKey',fields->>'logoKey') else '{}'::jsonb end
+          from entry where owner=? and id=any(?::uuid[])
+          on conflict (lower(trim(name))) do update set details=catalogue.details || excluded.details
+          where jsonb_exists(excluded.details,'logoKey')
           """,
+          admin,
           owner,
           approved);
       db.update(

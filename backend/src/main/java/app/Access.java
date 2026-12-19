@@ -31,16 +31,19 @@ class Access {
   private final String email;
   private final String hash;
   private final GoogleAccounts accounts;
+  private final Members members;
   private final boolean google;
 
   Access(
       @Value("${OWNER_EMAIL}") String email,
       @Value("${OWNER_HASH:}") String hash,
       @Value("${GOOGLE_SUBJECT:}") String subject,
+      Members members,
       Environment environment) {
     this.email = email.trim().toLowerCase(Locale.ROOT);
     this.hash = hash;
-    accounts = new GoogleAccounts(this.email, subject.trim());
+    this.members = members;
+    accounts = new GoogleAccounts(this.email, subject.trim(), members);
     google = environment.matchesProfiles("google");
     if (!this.email.matches("[^@ ]+@[^@ ]+")
         || (hash.isBlank() && !google)
@@ -75,7 +78,7 @@ class Access {
         "csrf",
         csrf.getToken(),
         "authenticated",
-        isOwner(auth),
+        members.workspace(auth).isPresent(),
         "owner",
         isOwner(auth),
         "google",
@@ -100,8 +103,10 @@ class Access {
                         "/login",
                         "/error")
                     .permitAll()
-                    .requestMatchers("/api/board", "/api/logos/**")
+                    .requestMatchers("/api/admin/**")
                     .hasRole("OWNER")
+                    .requestMatchers("/api/board", "/api/logos/**")
+                    .hasAnyRole("OWNER", "MEMBER")
                     .anyRequest()
                     .denyAll())
         .headers(

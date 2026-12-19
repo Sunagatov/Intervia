@@ -450,7 +450,9 @@ export function Editor({
             {!row && (
               <>
                 <div className="notice field full">
-                  {t("New companies remain private until approved.")}
+                  {t(
+                    "The administrator can review this name. Your tracker details stay private.",
+                  )}
                 </div>
                 {catChoices.length > 0 && (
                   <div className="field full">

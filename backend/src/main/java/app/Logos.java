@@ -5,25 +5,30 @@ import java.nio.file.*;
 import java.security.*;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-// Owner-only, read-only mirror of the private company logo bucket.
+// Authenticated, read-only mirror of the private company logo bucket.
 // The application never receives a Supabase service key.
 @RestController
+@ConditionalOnWebApplication
 @RequestMapping("/api/logos")
 class Logos {
   static final int MAX_BYTES = 65536;
   private final Path directory;
+  private final Members members;
 
-  Logos(@Value("${LOGO_DIRECTORY:/app/company-logos}") String directory) {
+  Logos(@Value("${LOGO_DIRECTORY:/app/company-logos}") String directory, Members members) {
+    this.members = members;
     this.directory = Path.of(directory);
   }
 
   @GetMapping("/{key}")
   ResponseEntity<byte[]> get(Authentication user, @PathVariable String key) {
-    if (!Access.isOwner(user)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    if (!Access.isOwner(user) && !members.sharedLogo(user, key))
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     if (!key.matches("[0-9a-f]{64}")) return ResponseEntity.notFound().build();
     Path file = directory.resolve(key + ".webp");
     if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))

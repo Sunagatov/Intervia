@@ -59,3 +59,14 @@ CREATE TABLE receipt (
     applied_at timestamptz DEFAULT now(),
     PRIMARY KEY(owner,request_id)
 );
+
+--changeset intervia:2
+-- Empty by design. Invitations never attach existing workspaces by email.
+CREATE TABLE tracker_member (
+    email text PRIMARY KEY CHECK (email = lower(trim(email))),
+    workspace_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    google_subject text UNIQUE,
+    access_id uuid UNIQUE DEFAULT gen_random_uuid()
+);
+ALTER TABLE submission ADD COLUMN review_id uuid UNIQUE NOT NULL DEFAULT gen_random_uuid();
+CREATE INDEX pending_companies ON submission(owner) WHERE state='pending';
