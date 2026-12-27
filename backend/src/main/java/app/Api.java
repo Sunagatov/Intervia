@@ -110,13 +110,7 @@ class Api {
       var workspace = owner(user);
       if (!Access.isOwner(user)
           && change.commands() != null
-          && change.commands().stream()
-              .anyMatch(
-                  c ->
-                      c != null
-                          && (c.review()
-                              || "profile".equals(c.action())
-                              || (c.fields() != null && c.fields().containsKey("logoKey")))))
+          && change.commands().stream().filter(Objects::nonNull).anyMatch(Command::requiresAdmin))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       var feature = RateLimits.batch(change.commands());
       if (feature != null && !limits.allow(feature, workspace.toString(), response)) return null;

@@ -244,6 +244,24 @@ class BoardTest {
   }
 
   @Test
+  void mixedImportUsesOriginalMatchesAndAppendsAfterGaps() {
+    apply(a, company(), role(app));
+    // A pre-existing gap must not change the relative order of new rows.
+    db.update("update entry set position=70 where owner=? and id=?", a, app);
+    var second = randomUUID();
+    var another = randomUUID();
+    var merge = cmd("merge", app, null, co, Map.of("jobId", "repeat", "team", "Red"));
+    var batch = new Change(randomUUID(), 1, List.of(role(second), merge, role(another)));
+    State saved = board.write(a, batch);
+    assertEquals(List.of(co, app, second, another), saved.rows().stream().map(Entry::id).toList());
+    assertEquals("Red", saved.rows().get(1).fields().get("team"));
+    assertFalse(saved.rows().get(2).fields().containsKey("team"));
+    assertEquals(saved, board.write(a, batch));
+    assertThrows(IllegalArgumentException.class, () -> apply(a, merge));
+    assertEquals(saved, board.read(a));
+  }
+
+  @Test
   void competingEditsAndLostAcknowledgement() throws Exception {
     Change original = new Change(randomUUID(), 0, List.of(company()));
     board.write(a, original);
