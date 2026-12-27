@@ -27,6 +27,7 @@ import {
 } from "./model";
 import { appStatuses, types, industries } from "./words";
 import { useT } from "./ui";
+import { downloadFile } from "./download";
 import { personalData, eraseAccount } from "./transport";
 import { Members } from "./Members";
 import { LibraryDialog } from "./LibraryDialog";
@@ -179,14 +180,7 @@ export function Settings({
     setError("");
     try {
       if (remove) await eraseAccount(confirmation, state.revision);
-      else {
-        const file = await personalData();
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(file);
-        a.download = "intervia.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      }
+      else downloadFile(await personalData(), "intervia.json");
     } catch {
       setError("Account action failed. Reload and try again.");
     } finally {

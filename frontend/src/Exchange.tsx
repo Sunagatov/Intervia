@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo } from "react";
+import { downloadFile } from "./download";
 import { checkSession } from "./transport";
 import { Drawer, Button, useT } from "./ui";
 import { preview, report, changes, type Candidate } from "./csv";
@@ -25,7 +26,7 @@ export function Exchange({
     [busy, setBusy] = useState(false),
     [result, setResult] = useState("");
   const selection = useRef(0);
-  const [propose, setPropose] = useState(false);
+  const [reviewedNames, setReviewedNames] = useState<string[]>([]);
   const names = useMemo(() => {
     const seen = new Set(state.catalogue.map((c) => norm(c.name)));
     for (const row of state.rows)
@@ -40,6 +41,12 @@ export function Exchange({
     }
     return result;
   }, [rows, state]);
+  // Consent covers only the exact names the user saw, even after row choices change.
+  const propose =
+    names.length > 0 &&
+    names.length === reviewedNames.length &&
+    names.every((name, i) => name === reviewedNames[i]);
+
   async function authorized(action: () => void) {
     if (pending()) return setError("Wait for saving to finish.");
     try {
@@ -50,19 +57,16 @@ export function Exchange({
     }
   }
   function download() {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
+    downloadFile(
       new Blob([report(state.rows)], { type: "text/csv;charset=utf-8" }),
+      "intervia.csv",
     );
-    a.download = "intervia.csv";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   async function load(file?: File) {
     const current = ++selection.current;
     setError("");
     setRows(undefined);
-    setPropose(false);
+    setReviewedNames([]);
     if (!file) return;
     if (
       !file.name.toLowerCase().endsWith(".csv") ||
@@ -210,7 +214,9 @@ export function Exchange({
                       type="checkbox"
                       checked={propose}
                       disabled={busy}
-                      onChange={(e) => setPropose(e.target.checked)}
+                      onChange={(e) =>
+                        setReviewedNames(e.target.checked ? names : [])
+                      }
                     />{" "}
                     {t("Submit new company names for review")}
                   </label>

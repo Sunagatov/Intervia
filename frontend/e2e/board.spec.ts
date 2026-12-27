@@ -821,3 +821,36 @@ test("account export includes private records but excludes the moderation queue"
   expect(exported.proposals).toBeUndefined();
   expect(exported.email).toBe(owner);
 });
+
+test("CSV sharing requires consent for the exact names in the final selection", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.locator("#nav button").last().click();
+  await p.getByText("Import CSV", { exact: true }).click();
+  const first = "First " + unique(),
+    second = "Private " + unique();
+  await p.locator("#csvFile").setInputFiles({
+    name: "selection.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      `Company,Position\n${first},Analyst\n${second},Designer`,
+    ),
+  });
+  const choice = p.locator(".preview select").last();
+  await choice.selectOption("skip");
+  const share = p.getByLabel("Submit new company names for review");
+  await share.check();
+  await expect(p.locator("details li")).toHaveText(first);
+  await choice.selectOption("create");
+  await expect(share).not.toBeChecked({ timeout: 1500 });
+  p.once("dialog", (d) => d.accept());
+  await p.getByText("Confirm import", { exact: true }).click();
+  await expect(p.locator("#drawerBody")).toContainText("Created 2");
+  const board = await (await p.request.get("/api/board")).json();
+  const imported = board.rows.filter((r: { fields: { name: string } }) =>
+    [first, second].includes(r.fields.name),
+  );
+  expect(imported).toHaveLength(2);
+  for (const row of imported) expect(row.review).toBeNull();
+});
