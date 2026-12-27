@@ -117,19 +117,19 @@ class Board {
     return json.readValue(state.get("vocabulary").toString(), new TypeReference<>() {});
   }
 
+  // Use the (owner, record_id, contact_id) index. A full link aggregate can be
+  // recomputed for every row before PostgreSQL has statistics for a new workspace.
   private List<Entry> rows(UUID owner) {
     return db.query(
         """
-        select e.*, s.state, c.details->>'logoKey' as shared_logo, coalesce(l.links,'{}'::uuid[]) as links
+        select e.*, s.state, c.details->>'logoKey' as shared_logo,
+          array(select contact_id from contact_link
+            where owner=e.owner and record_id=e.id order by contact_id) as links
         from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
         left join catalogue c on e.catalog_id=c.id
-        left join (select owner,record_id,array_agg(contact_id order by contact_id) links
-          from contact_link where owner=? group by owner,record_id) l
-          on l.owner=e.owner and l.record_id=e.id
         where e.owner=? order by position,e.id
         """,
         this::row,
-        owner,
         owner);
   }
 

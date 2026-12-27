@@ -18,6 +18,16 @@ final class EntryChanges {
   private final Map<UUID, String> catalogue = new HashMap<>();
   private final Set<String> approvedNames = new HashSet<>();
   private final Map<UUID, List<Entry>> applications = new HashMap<>();
+
+  private record Insert(
+      UUID id, String kind, UUID parent, Map<String, String> fields, int pos, UUID catalog) {}
+
+  private record Links(UUID id, List<UUID> contacts) {}
+
+  private final List<Insert> inserts = new ArrayList<>();
+  private final List<Object[]> updates = new ArrayList<>();
+  private final List<Object[]> submissions = new ArrayList<>();
+  private final List<Links> contactLinks = new ArrayList<>();
   private int nextPosition;
 
   EntryChanges(
@@ -58,6 +68,40 @@ final class EntryChanges {
       }
     }
     commands.forEach(this::save);
+    flush();
+  }
+
+  // Preserve parent-before-child order and write dependent rows only after their entries.
+  // The caller holds the workspace lock and commits all batches in one transaction.
+  private void flush() {
+    if (!inserts.isEmpty())
+      db.update(
+          """
+          insert into entry(owner,id,kind,parent,fields,position,catalog_id)
+          select ?,id,kind,parent,fields,pos,catalog
+          from jsonb_to_recordset(?::jsonb)
+            as rows(id uuid,kind text,parent uuid,fields jsonb,pos int,catalog uuid)
+          """,
+          owner,
+          json.writeValueAsString(inserts));
+    if (!updates.isEmpty())
+      db.batchUpdate("update entry set fields=?::jsonb where owner=? and id=?", updates);
+    if (!submissions.isEmpty())
+      db.batchUpdate(
+          """
+          insert into submission(owner,company_id,proposed_name,state) values(?,?,?,'pending')
+          on conflict(owner,company_id) do update set proposed_name=excluded.proposed_name,
+          state='pending', reviewed_at=null, review_id=gen_random_uuid()
+          """,
+          submissions);
+    if (!contactLinks.isEmpty())
+      db.update(
+          """
+          insert into contact_link(owner,record_id,contact_id)
+          select ?,id,unnest(contacts) from jsonb_to_recordset(?::jsonb) as links(id uuid,contacts uuid[])
+          """,
+          owner,
+          json.writeValueAsString(contactLinks));
   }
 
   private boolean needsCatalogue(Command c) {
@@ -122,23 +166,8 @@ final class EntryChanges {
     check(links.isEmpty() || Set.of("application", "stage").contains(kind), "Invalid contacts");
     for (UUID id : links) check(existing(entries, id).kind().equals("contact"), "Invalid contact");
     if (catalog != null && !admin) values.remove("logoKey");
-    String body = json.writeValueAsString(values);
-    if (create) {
-      db.update(
-          """
-          insert into entry(owner,id,kind,parent,fields,position,catalog_id)
-          values(?,?,?,?,?::jsonb,?,?)
-          """,
-          owner,
-          c.id(),
-          kind,
-          parent,
-          body,
-          nextPosition++,
-          catalog);
-    } else {
-      db.update("update entry set fields=?::jsonb where owner=? and id=?", body, owner, c.id());
-    }
+    if (create) inserts.add(new Insert(c.id(), kind, parent, values, nextPosition++, catalog));
+    else updates.add(new Object[] {json.writeValueAsString(values), owner, c.id()});
     if ("company".equals(kind) && catalog == null) updateSubmission(c, old, values.get("name"));
     if (c.links() != null && !Set.copyOf(previousLinks).equals(Set.copyOf(links)))
       replaceLinks(c.id(), previousLinks, links);
@@ -155,27 +184,14 @@ final class EntryChanges {
           owner,
           c.id());
     } else if (submit && (!pending || renamed)) {
-      db.update(
-          """
-          insert into submission(owner,company_id,proposed_name,state) values(?,?,?,'pending')
-          on conflict(owner,company_id) do update set proposed_name=excluded.proposed_name,
-          state='pending', reviewed_at=null, review_id=gen_random_uuid()
-          """,
-          owner,
-          c.id(),
-          name);
+      submissions.add(new Object[] {owner, c.id(), name});
     }
   }
 
   private void replaceLinks(UUID id, List<UUID> previousLinks, List<UUID> links) {
     if (!previousLinks.isEmpty())
       db.update("delete from contact_link where owner=? and record_id=?", owner, id);
-    if (!links.isEmpty())
-      db.update(
-          "insert into contact_link(owner,record_id,contact_id) select ?,?,unnest(?::uuid[])",
-          owner,
-          id,
-          links.toArray(UUID[]::new));
+    if (!links.isEmpty()) contactLinks.add(new Links(id, links));
   }
 
   private static final Set<String> IMPORT_FIELDS =

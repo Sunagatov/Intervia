@@ -244,6 +244,43 @@ class BoardTest {
   }
 
   @Test
+  void importRollsBackOnDuplicateAndRetriesWithPrivateLinksAndProposals() {
+    var person = randomUUID();
+    var contact = cmd("create", person, "contact", null, Map.of("name", "Recruiter"));
+    var linked =
+        new Command(
+            "create",
+            app,
+            "application",
+            co,
+            role(app).fields(),
+            List.of(person),
+            null,
+            null,
+            null,
+            null,
+            null);
+    var duplicate = cmd("create", randomUUID(), "company", null, company().fields());
+    var request = randomUUID();
+    var invalid =
+        new Change(request, 0, List.of(company(), contact, linked, round(stage), duplicate));
+    var before = board.read(a);
+    assertThrows(DataIntegrityViolationException.class, () -> board.write(a, invalid));
+    assertEquals(before, board.read(a));
+
+    var valid = new Change(request, 0, List.of(company(), contact, linked, round(stage)));
+    var saved = board.write(a, valid);
+    assertEquals("pending", saved.rows().getFirst().review());
+    assertEquals(List.of(person), saved.rows().get(2).links());
+    assertEquals(app, saved.rows().getLast().parent());
+    assertEquals(saved, board.write(a, valid));
+    // Different workspaces can reuse client-generated record IDs.
+    var other = apply(b, company(), role(app));
+    assertTrue(other.rows().get(1).links().isEmpty());
+    assertEquals(saved, board.read(a));
+  }
+
+  @Test
   void mixedImportUsesOriginalMatchesAndAppendsAfterGaps() {
     apply(a, company(), role(app));
     // A pre-existing gap must not change the relative order of new rows.
