@@ -1,5 +1,6 @@
 import {
   useState,
+  useMemo,
   useRef,
   useLayoutEffect,
   useEffect,
@@ -135,7 +136,10 @@ export function Board({
     const id = setInterval(() => setNow(london()), 60000);
     return () => clearInterval(id);
   }, []);
-  const { get, byId, visible, active, shown, counts } = view(state, p, now);
+  const { get, byId, visible, active, shown, counts } = useMemo(
+    () => view(state, p, now),
+    [state, p, now],
+  );
   const open = new Set((p.expanded || "").split(",").filter(Boolean));
   const toggle = (id: string) => {
     if (open.has(id)) open.delete(id);

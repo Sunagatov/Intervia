@@ -28,6 +28,7 @@ import {
   type Row,
   type State,
   type Edit,
+  type Commit,
 } from "./model";
 const pages = {
   board: "Interviews",
@@ -197,6 +198,66 @@ function SaveRetry({ writer, retry }: { writer: Writer; retry: () => void }) {
   );
 }
 
+function DeleteConfirmation({
+  deleting,
+  rows,
+  commit,
+  close,
+  onDeleted,
+}: {
+  deleting: Row;
+  rows: Row[];
+  commit: Commit;
+  close: () => void;
+  onDeleted: () => void;
+}) {
+  const t = useT();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const { get } = tree(rows);
+  const apps = deleting.kind === "company" ? get(deleting.id) : [];
+  const stages =
+    deleting.kind === "application"
+      ? get(deleting.id)
+      : apps.flatMap((a) => get(a.id));
+  return (
+    <dialog ref={dialog} onCancel={close}>
+      <h3>
+        {t("Delete")} {deleting.fields.name}?
+      </h3>
+      <p>
+        {t("Private applications")}: {apps.length} · {t("Stages")}:{" "}
+        {stages.length}
+      </p>
+      <div className="actions-pair">
+        <button type="button" className="btn" autoFocus onClick={close}>
+          {t("Cancel")}
+        </button>
+        <Button
+          label="Delete"
+          style="danger"
+          click={() => {
+            close();
+            void commit(
+              [
+                {
+                  action: "delete",
+                  id: deleting.id,
+                  applications: apps.length,
+                  stages: stages.length,
+                },
+              ],
+              onDeleted,
+            );
+          }}
+        />
+      </div>
+    </dialog>
+  );
+}
+
 function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
   const [state, setState] = useState(initial),
     [prefs, setPrefs] = useState(initial.prefs),
@@ -232,9 +293,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
     ((!prefs.theme || prefs.theme === "system") && systemDark);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [alertHost, setAlertHost] = useState<HTMLDialogElement | null>(null);
-  const [deleting, setDeleting] = useState<Row>(),
-    dialog = useRef<HTMLDialogElement>(null);
-  const { get } = tree(state.rows);
+  const [deleting, setDeleting] = useState<Row>();
   const t = translate(prefs.lang);
   function change(f: Fields) {
     p.current = { ...p.current, ...f };
@@ -270,20 +329,12 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
     document.documentElement.lang = prefs.lang || "en";
     document.body.classList.toggle("dark", theme);
   }, [prefs.lang, theme]);
-  useEffect(() => {
-    if (deleting) dialog.current?.showModal();
-  }, [deleting]);
   function nav(key: Page) {
     setPage(key);
     setNavigation((n) => n + 1);
     setMobile(false);
     window.scrollTo(0, 0);
   }
-  const apps = deleting?.kind === "company" ? get(deleting.id) : [];
-  const stages =
-    deleting?.kind === "application"
-      ? get(deleting.id)
-      : apps.flatMap((a) => get(a.id));
   function created(e: Edit) {
     if (e.parent) {
       const open = new Set(
@@ -430,43 +481,13 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
         />
       )}
       {deleting && (
-        <dialog ref={dialog} onCancel={() => setDeleting(undefined)}>
-          <h3>
-            {t("Delete")} {deleting.fields.name}?
-          </h3>
-          <p>
-            {t("Private applications")}: {apps.length} · {t("Stages")}:{" "}
-            {stages.length}
-          </p>
-          <div className="actions-pair">
-            <button
-              type="button"
-              className="btn"
-              autoFocus
-              onClick={() => setDeleting(undefined)}
-            >
-              {t("Cancel")}
-            </button>
-            <Button
-              label="Delete"
-              style="danger"
-              click={() => {
-                setDeleting(undefined);
-                void commit(
-                  [
-                    {
-                      action: "delete",
-                      id: deleting.id,
-                      applications: apps.length,
-                      stages: stages.length,
-                    },
-                  ],
-                  () => setEdit(undefined),
-                );
-              }}
-            />
-          </div>
-        </dialog>
+        <DeleteConfirmation
+          deleting={deleting}
+          rows={state.rows}
+          commit={commit}
+          close={() => setDeleting(undefined)}
+          onDeleted={() => setEdit(undefined)}
+        />
       )}
       {!!error &&
         createPortal(
