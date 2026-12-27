@@ -119,18 +119,38 @@ class Board {
 
   // Use the (owner, record_id, contact_id) index. A full link aggregate can be
   // recomputed for every row before PostgreSQL has statistics for a new workspace.
+  private static final String ROWS =
+      """
+      select e.id,e.kind,e.parent,e.fields,e.catalog_id,s.state,c.details->>'logoKey' as shared_logo,
+        array(select contact_id from contact_link
+          where owner=e.owner and record_id=e.id order by contact_id) as links
+      from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
+      left join catalogue c on e.catalog_id=c.id
+      where e.owner=?
+      """;
+
   private List<Entry> rows(UUID owner) {
+    return db.query(ROWS + " order by e.position,e.id", this::row, owner);
+  }
+
+  // A single edit leaves the parent fixed. Fetch only the entry and the
+  // references needed for validation, including retained or replacement links.
+  private List<Entry> editRows(UUID owner, Command edit) {
     return db.query(
-        """
-        select e.*, s.state, c.details->>'logoKey' as shared_logo,
-          array(select contact_id from contact_link
-            where owner=e.owner and record_id=e.id order by contact_id) as links
-        from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
-        left join catalogue c on e.catalog_id=c.id
-        where e.owner=? order by position,e.id
-        """,
+        ROWS
+            + """
+            and (e.id=? or e.id=(select parent from entry where owner=? and id=?)
+              or e.id in (select contact_id from contact_link where owner=? and record_id=?)
+              or e.id=any(?::uuid[]))
+            """,
         this::row,
-        owner);
+        owner,
+        edit.id(),
+        owner,
+        edit.id(),
+        owner,
+        edit.id(),
+        edit.links() == null ? new UUID[0] : edit.links().toArray(UUID[]::new));
   }
 
   private State snapshot(UUID owner, Map<String, Object> state) {
@@ -219,7 +239,8 @@ class Board {
     }
     // A mutation needs private records, not the response's full catalogue and review queue.
     var entries = new LinkedHashMap<UUID, Entry>();
-    rows(owner).forEach(e -> entries.put(e.id(), e));
+    var required = "edit".equals(first.action()) ? editRows(owner, first) : rows(owner);
+    required.forEach(e -> entries.put(e.id(), e));
     if (first.review()) {
       var own = new LinkedHashMap<UUID, String>();
       var proposals = new LinkedHashMap<UUID, String>();

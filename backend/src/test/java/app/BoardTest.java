@@ -524,6 +524,46 @@ class BoardTest {
   }
 
   @Test
+  void editingLinkedStageKeepsItsParentAndPrivateContacts() {
+    var person = randomUUID();
+    apply(
+        a,
+        company(),
+        role(app),
+        round(stage),
+        cmd("create", person, "contact", null, Map.of("name", "Private")));
+    apply(
+        a,
+        new Command(
+            "edit", stage, null, null, Map.of(), List.of(person), null, null, null, null, null));
+    var saved = apply(a, cmd("edit", stage, null, null, Map.of("notes", "Follow up")));
+    var edited = saved.rows().get(2);
+    assertEquals(app, edited.parent());
+    assertEquals(List.of(person), edited.links());
+    assertEquals("Follow up", edited.fields().get("notes"));
+    assertEquals(4, saved.rows().size());
+    apply(b, company(), role(app), round(stage));
+    assertThrows(
+        EmptyResultDataAccessException.class,
+        () ->
+            apply(
+                b,
+                new Command(
+                    "edit",
+                    stage,
+                    null,
+                    null,
+                    Map.of(),
+                    List.of(person),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null)));
+    assertEquals(saved, board.read(a));
+  }
+
+  @Test
   void replacingContactLinksIsScopedAndRejectsDuplicateIds() {
     var p1 = randomUUID();
     var p2 = randomUUID();

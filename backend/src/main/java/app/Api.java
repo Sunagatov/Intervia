@@ -4,8 +4,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.*;
 import org.springframework.dao.*;
 import org.springframework.http.*;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -122,5 +124,19 @@ class Api {
     } catch (IllegalArgumentException | DataIntegrityViolationException e) {
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
     }
+  }
+}
+
+@RestControllerAdvice
+class DatabaseAvailability {
+  @ExceptionHandler({
+    CannotGetJdbcConnectionException.class,
+    CannotCreateTransactionException.class
+  })
+  ResponseEntity<Void> unavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        .header(HttpHeaders.RETRY_AFTER, "5")
+        .cacheControl(CacheControl.noStore())
+        .build();
   }
 }

@@ -82,12 +82,15 @@ export class RequestError extends Error {
     super(String(status));
     this.status = status;
     const seconds = Number(retryAfter);
-    this.retryAfter =
-      status !== 429
-        ? 0
-        : Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 3600
-          ? seconds
-          : 60;
+    this.retryAfter = status === 429 ? 60 : 0;
+    if (
+      (status === 429 || status === 503) &&
+      Number.isSafeInteger(seconds) &&
+      seconds > 0 &&
+      seconds <= 3600
+    ) {
+      this.retryAfter = seconds;
+    }
   }
 }
 async function request(

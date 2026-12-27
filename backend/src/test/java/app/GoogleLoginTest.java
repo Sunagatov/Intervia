@@ -541,4 +541,38 @@ class GoogleLoginTest {
       admin.grant(email, false, 200);
     }
   }
+
+  @Test
+  void saturatedPoolReturnsRetryDelayWithoutCommitting(
+      @org.springframework.beans.factory.annotation.Autowired
+          com.zaxxer.hikari.HikariDataSource pool)
+      throws Exception {
+    String id = UUID.randomUUID().toString(), email = id + "@gmail.com";
+    try (var admin = new Browser();
+        var member = new Browser()) {
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant(email, true, 200);
+      member.login(id, email, "");
+      var before = member.get("/api/board");
+      String csrf = member.get("/api/session").get("csrf").asString();
+      String change =
+          """
+          {"request":"%s","revision":0,"commands":[{"action":"prefs","fields":{"theme":"dark"}}]}
+          """
+              .formatted(UUID.randomUUID());
+      var held = new ArrayList<java.sql.Connection>();
+      try {
+        for (int i = 0; i < pool.getMaximumPoolSize(); i++) held.add(pool.getConnection());
+        var res = member.request("/api/board", change, csrf, 503);
+        assertEquals("5", res.headers().firstValue("Retry-After").orElseThrow());
+        assertTrue(res.body().isEmpty());
+      } finally {
+        for (var connection : held) connection.close();
+      }
+      assertEquals(before, member.get("/api/board"));
+      member.request("/api/board", change, csrf, 200);
+      assertEquals(1, member.get("/api/board").get("revision").asLong());
+      admin.grant(email, false, 200);
+    }
+  }
 }

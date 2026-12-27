@@ -41,7 +41,11 @@ test("an interrupted preference save retries its original ID and payload", async
   t.mock.method(globalThis, "fetch", async (path, options) => {
     if (path === "/api/session") return Response.json({ csrf: "test" });
     posts.push(JSON.parse(options.body));
-    if (posts.length === 1) return new Response(null, { status: 503 });
+    if (posts.length === 1)
+      return new Response(null, {
+        status: 503,
+        headers: { "Retry-After": "5" },
+      });
     return Response.json({ revision: posts.at(-1).revision + 1 });
   });
   await identify();
@@ -49,6 +53,7 @@ test("an interrupted preference save retries its original ID and payload", async
   const writer = new Writer(0, () => {}, failed.resolve);
   writer.preferences({ query: "old" });
   assert.equal(await failed.promise, 503);
+  assert.equal(writer.retryAfter, 5);
   writer.preferences({ query: "new" });
   const done = writer.send([{ action: "edit" }]);
   writer.retry();
