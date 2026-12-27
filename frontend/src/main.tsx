@@ -5,7 +5,7 @@ import "./style.css";
 import { Board } from "./Board";
 import { Editor } from "./Editor";
 import { Exchange } from "./Exchange";
-import { Icon, Button, I18n, useT } from "./ui";
+import { Icon, Button, I18n, PolicyLinks, useT } from "./ui";
 import { AlertHost } from "./LibraryDialog";
 import { Directory } from "./Directory";
 import { useCooldown, waitMessage } from "./useCooldown";
@@ -72,13 +72,19 @@ function SignIn({
         : "",
     ),
     [busy, setBusy] = useState(false);
-  const t = translate(navigator.language.split("-")[0]);
+  const lang = navigator.language.split("-")[0];
+  const t = translate(lang);
   return (
     <main className="auth">
       <article className="pagecard">
         <div className="brand">
           <Brand />
         </div>
+        <p className="auth-intro">
+          {t(
+            "Track applications, interviews and contacts in your private workspace.",
+          )}
+        </p>
         <h1>{t("Sign in")}</h1>
         {session.google && (
           <>
@@ -161,6 +167,7 @@ function SignIn({
         ) : (
           error && <p role="alert">{t(error)}</p>
         )}
+        <PolicyLinks lang={lang} />
       </article>
     </main>
   );

@@ -809,6 +809,11 @@ test("account export includes private records but excludes the moderation queue"
   await p.locator("#nav button").last().click();
   await p.getByText("Privacy and personal data", { exact: true }).click();
   await expect(p.getByText("Delete my account")).toHaveCount(0);
+  const dialog = p.getByRole("dialog");
+  await expect(dialog.getByText(/no automatic expiry date/)).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: "Privacy policy" }),
+  ).toHaveAttribute("href", "/privacy.html");
   const download = p.waitForEvent("download");
   await p.getByRole("button", { name: "Download my data" }).click();
   const stream = await (await download).createReadStream();
@@ -853,4 +858,36 @@ test("CSV sharing requires consent for the exact names in the final selection", 
   );
   expect(imported).toHaveLength(2);
   for (const row of imported) expect(row.review).toBeNull();
+});
+
+test("Public policies work in both languages without opening the tracker", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/");
+  await expect(page.getByText(/Track applications, interviews/)).toBeVisible();
+  for (const [name, path] of [
+    ["Privacy policy", "/privacy.html"],
+    ["Terms of use", "/terms.html"],
+  ]) {
+    const link = page.getByRole("link", { name });
+    await expect(link).toHaveAttribute("href", path);
+    const popup = page.waitForEvent("popup");
+    await link.click();
+    const policy = await popup;
+    await expect(policy.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(
+      policy.getByRole("link", { name: "Zufar Sunagatov" }),
+    ).toHaveAttribute("href", /^mailto:/);
+    await policy.getByRole("link", { name: "Русский" }).click();
+    await expect(policy.locator("#ru h1")).toBeVisible();
+    await expect(policy.locator("#en")).toBeHidden();
+    await expect(policy.locator("#ru footer a").last()).toHaveAttribute(
+      "href",
+      /#ru$/,
+    );
+    await policy.close();
+  }
+  for (const url of ["/api/board", "/api/account/export", "/api/admin/members"])
+    expect((await page.request.get(url)).status()).toBe(401);
 });

@@ -105,6 +105,8 @@ class Access {
                 r.requestMatchers(
                         "/",
                         "/index.html",
+                        "/privacy.html",
+                        "/terms.html",
                         "/assets/**",
                         "/api/session",
                         "/api/health",

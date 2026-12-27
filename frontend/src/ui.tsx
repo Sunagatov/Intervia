@@ -7,9 +7,32 @@ import {
   type ReactNode,
 } from "react";
 import { paths, tone } from "./words";
-import type { Row, Translate } from "./model";
+import { translate, type Row, type Translate } from "./model";
 export const I18n = createContext<Translate>((s) => s);
 export const useT = () => useContext(I18n);
+export function PolicyLinks({ lang }: { lang: string }) {
+  const t = translate(lang);
+  const language = lang === "ru" ? "#ru" : "";
+  return (
+    <div className="policy-links">
+      <a
+        href={`/privacy.html${language}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t("Privacy policy")}
+      </a>
+      <a
+        href={`/terms.html${language}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t("Terms of use")}
+      </a>
+    </div>
+  );
+}
+
 export function Icon({ name }: { name: string }) {
   // Only paths from the bundled icon set can enter this SVG.
   return (

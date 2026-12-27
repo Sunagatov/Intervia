@@ -1610,3 +1610,27 @@ button.nav-backdrop {
   place-content: center;
   min-height: 100dvh;
 }
+
+.auth-intro {
+  margin: 12px 0;
+  color: var(--board-secondary);
+  line-height: 1.5;
+}
+.policy-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  font-size: 13px;
+}
+.auth .policy-links {
+  margin-top: 16px;
+}
+.policy-links a {
+  padding: 9px 0;
+  color: var(--board-secondary);
+  text-underline-offset: 3px;
+}
+.policy-links a:hover {
+  color: var(--accent);
+}

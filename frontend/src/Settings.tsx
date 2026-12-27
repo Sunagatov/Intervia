@@ -26,7 +26,7 @@ import {
   type Commit,
 } from "./model";
 import { appStatuses, types, industries } from "./words";
-import { useT } from "./ui";
+import { PolicyLinks, useT } from "./ui";
 import { downloadFile } from "./download";
 import { personalData, eraseAccount } from "./transport";
 import { Members } from "./Members";
@@ -295,7 +295,7 @@ export function Settings({
           </p>
           <p>
             {t(
-              "Revoking access keeps your tracker. Deletion removes the live member account and tracker. Shared companies remain. Encrypted backups expire separately. Access and review events are retained for 90 days.",
+              "Revoking access keeps your tracker. Deleting your account removes your live tracker. Shared companies remain. The daily cleanup removes access and review events older than 90 days.",
             )}
           </p>
           <p>
@@ -303,6 +303,12 @@ export function Settings({
               "The JSON file includes your complete tracker and settings, including hidden records. Keep it private.",
             )}
           </p>
+          <p>
+            {t(
+              "Encrypted backups may contain earlier copies of your data. They have no automatic expiry date.",
+            )}
+          </p>
+          <PolicyLinks lang={prefs.lang || "en"} />
           <button
             type="button"
             className="btn primary"
@@ -338,7 +344,12 @@ export function Settings({
         >
           <p>
             {t(
-              "This permanently deletes your tracker and sign-in access. Shared company names and logos remain. Download your data first.",
+              "This removes your live tracker and sign-in access. Shared company names and logos remain. Download your data first.",
+            )}
+          </p>
+          <p>
+            {t(
+              "Encrypted backups may contain earlier copies of your data. They have no automatic expiry date.",
             )}
           </p>
           <label className="field">
