@@ -335,6 +335,30 @@ class BoardTest {
   }
 
   @Test
+  void mergesCheckEveryAffectedCompanyAndKeepOtherApplicationsSeparate() {
+    var other = randomUUID();
+    var second = randomUUID();
+    apply(
+        a,
+        company(),
+        role(app),
+        cmd("create", other, "company", null, Map.of("name", "Other", "status", "Watching")),
+        cmd("create", second, "application", other, role(app).fields()));
+    var firstMerge = cmd("merge", app, null, co, Map.of("jobId", "repeat", "team", "Red"));
+    var otherMerge = cmd("merge", second, null, other, Map.of("jobId", "repeat", "team", "Blue"));
+    var saved = apply(a, firstMerge, otherMerge);
+    assertEquals("Red", saved.rows().get(1).fields().get("team"));
+    assertEquals("Blue", saved.rows().getLast().fields().get("team"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> apply(a, cmd("merge", app, null, other, otherMerge.fields())));
+    apply(a, role(randomUUID()));
+    var before = board.read(a);
+    assertThrows(IllegalArgumentException.class, () -> apply(a, otherMerge, firstMerge));
+    assertEquals(before, board.read(a));
+  }
+
+  @Test
   void competingEditsAndLostAcknowledgement() throws Exception {
     Change original = new Change(randomUUID(), 0, List.of(company()));
     board.write(a, original);
@@ -392,6 +416,27 @@ class BoardTest {
       assertFalse(changed.rows().getLast().fields().containsKey("notesHtml"));
       assertEquals("New text", changed.rows().getLast().fields().get("notes"));
     }
+  }
+
+  @Test
+  void blankSpreadsheetCellsCannotEraseRichNotes() {
+    apply(a, company(), role(app));
+    apply(
+        a,
+        cmd("edit", app, null, null, Map.of("notes", "Keep", "notesHtml", "<b>Keep</b>")));
+    var merged =
+        apply(
+            a,
+            cmd(
+                "merge",
+                app,
+                null,
+                co,
+                Map.of("name", "Developer", "notes", " \u00a0\u202f ", "team", "Data")));
+    var fields = merged.rows().getLast().fields();
+    assertEquals("Data", fields.get("team"));
+    assertEquals("Keep", fields.get("notes"));
+    assertEquals("<b>Keep</b>", fields.get("notesHtml"));
   }
 
   @Test

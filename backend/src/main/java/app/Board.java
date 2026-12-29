@@ -272,18 +272,25 @@ class Board {
   private List<Entry> mutationEntries(UUID owner, List<Command> commands) {
     var first = commands.getFirst();
     if ("edit".equals(first.action())) return editRows(owner, first);
-    // A merge must consider all original applications, including repeated attempts.
-    if (commands.stream().anyMatch(c -> "merge".equals(c.action()))) return rows(owner);
-
-    // Profiles and creates need only their targets and references. Earlier creates
-    // in the same batch are added to the lookup by EntryChanges.
+    // For a merge, include original attempts at the affected companies.
+    // Earlier creates in this batch must not change the set of matches.
+    var mergeParents = new HashSet<UUID>();
     var ids = new HashSet<UUID>();
     for (var c : commands) {
       ids.add(c.id());
       if (c.parent() != null) ids.add(c.parent());
+      if ("merge".equals(c.action())) mergeParents.add(c.parent());
       if (c.links() != null) ids.addAll(c.links());
     }
-    return db.query(ROWS + " and e.id=any(?::uuid[])", this::row, owner, ids.toArray(UUID[]::new));
+    return db.query(
+        ROWS
+            + """
+            and (e.id=any(?::uuid[]) or (e.kind='application' and e.parent=any(?::uuid[])))
+            """,
+        this::row,
+        owner,
+        ids.toArray(UUID[]::new),
+        mergeParents.toArray(UUID[]::new));
   }
 
   private void reviewBatch(UUID owner, List<Command> commands) {

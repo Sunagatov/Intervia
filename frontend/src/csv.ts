@@ -163,7 +163,7 @@ export function preview(text: string, state: State) {
         grade: val("grade"),
         referralPerson: val("referral person"),
         gmailThread: val("gmail thread"),
-        notes: cell("notes"),
+        notes: val("notes") ? cell("notes") : "",
       };
     const error = !correctWidth
       ? "Column count"

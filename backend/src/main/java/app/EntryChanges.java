@@ -129,6 +129,10 @@ final class EntryChanges {
               && Set.of("name", "aliases", "website", "careers", "industry", "logoKey")
                   .containsAll(c.fields().keySet()),
           "Invalid company profile");
+    if ("merge".equals(c.action()))
+      check(
+          "application".equals(kind) && parent.equals(c.parent()) && c.links() == null,
+          "Invalid merge");
     if (parent != null) {
       Entry p = existing(parent);
       check(
@@ -214,14 +218,18 @@ final class EntryChanges {
           "referralPerson",
           "gmailThread");
 
+  // Spreadsheet exports can use non-breaking spaces for visually empty cells.
+  // Ignore those cells without stripping whitespace from actual notes.
+  private static boolean hasText(String value) {
+    return value != null
+        && value.codePoints()
+            .anyMatch(c -> !Character.isWhitespace(c) && !Character.isSpaceChar(c) && c != 0xfeff);
+  }
+
   private void mergeApplication(Entry old, Command c, Map<String, String> values) {
     check(
-        "application".equals(old.kind()) && old.parent().equals(c.parent()) && c.links() == null,
-        "Invalid merge");
-    check(
         IMPORT_FIELDS.containsAll(c.fields().keySet())
-            && (!c.fields().getOrDefault("name", "").isBlank()
-                || !c.fields().getOrDefault("jobId", "").isBlank()),
+            && (hasText(c.fields().get("name")) || hasText(c.fields().get("jobId"))),
         "Invalid import field");
     var matches =
         applications.get(old.parent()).stream()
@@ -232,15 +240,13 @@ final class EntryChanges {
     c.fields()
         .forEach(
             (key, value) -> {
-              if (!value.isBlank()) values.put(key, value);
+              if (hasText(value)) values.put(key, value);
             });
   }
 
   private boolean matches(Map<String, String> a, Map<String, String> b) {
     String key =
-        !a.getOrDefault("jobId", "").isBlank() && !b.getOrDefault("jobId", "").isBlank()
-            ? "jobId"
-            : "name";
+        hasText(a.get("jobId")) && hasText(b.get("jobId")) ? "jobId" : "name";
     return normal(a.get(key)).equals(normal(b.getOrDefault(key, "")));
   }
 }

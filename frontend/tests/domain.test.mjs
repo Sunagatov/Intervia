@@ -416,3 +416,11 @@ test("current catalogue names outrank private aliases in imports and contacts", 
   assert.equal(repeated.length, 2);
   assert.equal(repeated[0].parent, company.id);
 });
+
+test("spreadsheet spacing alone is empty but note text keeps its formatting", () => {
+  const csv =
+    'Company,Position,Notes\nABC,QA, \u00a0\u202f \nABC,Second,"  Keep\nthis  "';
+  const { rows } = preview(csv, state);
+  assert.equal(rows[0].fields.notes, "");
+  assert.equal(rows[1].fields.notes, "  Keep\nthis  ");
+});
