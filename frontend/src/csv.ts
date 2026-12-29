@@ -131,7 +131,7 @@ export function preview(text: string, state: State) {
   )
     throw new Error("Check CSV headers");
   const { get } = tree(state.rows),
-    companies = companyIndex(get("company")),
+    companies = companyIndex(get("company"), state.catalogue),
     claimed = new Set<string>(),
     rows: Candidate[] = [],
     applications = applicationIndex();

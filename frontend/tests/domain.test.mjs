@@ -388,3 +388,31 @@ test("search ignores internal flags, markup and logo keys but includes notes and
   for (const query of ["<strong>", "fbab", "true"])
     assert.deepEqual(view(data, { query }).visible, []);
 });
+
+test("current catalogue names outrank private aliases in imports and contacts", async () => {
+  const { directory } = await import("../src/relationships.ts");
+  const data = structuredClone(state);
+  data.rows[0].fields.aliases = "Orbit; Former";
+  data.rows.push({
+    id: "person",
+    kind: "contact",
+    fields: { name: "Recruiter", company: "Orbit" },
+    links: [],
+  });
+  data.catalogue.push({ id: "shared", name: "Orbit", details: {} });
+  const file = "Company,Position,Job ID\nORBIT,QA,12\nFormer,Analyst,33";
+  const { rows } = preview(file, data);
+  assert.equal(rows[0].action, "create");
+  assert.equal(rows[0].match, undefined);
+  const [company, role, other] = changes(rows, data);
+  assert.equal(company.catalog, "shared");
+  assert.equal(role.parent, company.id);
+  assert.equal(other.parent, "c");
+  assert.equal(directory(data).employers.has("person"), false);
+
+  data.rows.push({ ...company, links: [] });
+  assert.equal(directory(data).employers.get("person").id, company.id);
+  const repeated = changes(preview(file, data).rows, data);
+  assert.equal(repeated.length, 2);
+  assert.equal(repeated[0].parent, company.id);
+});

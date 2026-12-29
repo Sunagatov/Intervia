@@ -2,7 +2,7 @@ import { norm, closedStatuses, tree, type Row, type State } from "./model.ts";
 
 export type Section = "contacts" | "catalogue";
 // Exact names win. A null entry marks an alias shared by several employers.
-export function companyIndex(companies: Row[]) {
+export function companyIndex(companies: Row[], catalogue: State["catalogue"]) {
   const index = new Map<string, Row | null>();
   for (const company of companies) {
     for (const alias of (company.fields.aliases || "")
@@ -16,6 +16,8 @@ export function companyIndex(companies: Row[]) {
       );
     }
   }
+  // An unlinked catalogue name must never redirect to a different private employer.
+  for (const company of catalogue) index.delete(norm(company.name));
   for (const company of companies)
     index.set(norm(company.fields.name), company);
   return index;
@@ -39,7 +41,7 @@ export function directory(state: State) {
       links: [],
     })),
   ];
-  const names = companyIndex(companies);
+  const names = companyIndex(companies, state.catalogue);
   const employers = new Map<string, Row>();
   const people = new Map<string, Set<Row>>();
   const jobs = new Map<string, Row[]>();
