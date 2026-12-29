@@ -142,3 +142,43 @@ test("a rate-limited save preserves its request ID, revision and queued edits", 
   assert.equal(JSON.parse(bodies[2]).revision, 10);
   assert.equal(writer.pending, false);
 });
+
+test("a pre-hide session check cannot reveal the board after a tab resumes", async (t) => {
+  const { watchSession } = await import("../src/transport.ts");
+  const classes = new Set();
+  globalThis.document = Object.assign(new EventTarget(), {
+    hidden: false,
+    documentElement: {
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+      },
+    },
+  });
+  globalThis.window = new EventTarget();
+  let stop;
+  t.after(() => {
+    stop?.();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const session = { authenticated: true, identity: "same" };
+  const before = Promise.withResolvers();
+  const after = Promise.withResolvers();
+  const responses = [Response.json(session), before.promise, after.promise];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  await identify();
+  stop = watchSession();
+  window.dispatchEvent(new Event("focus"));
+  for (const hidden of [true, false]) {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  before.resolve(Response.json(session));
+  await new Promise(setImmediate);
+  assert.ok(classes.has("checking-session"));
+  assert.equal(responses.length, 0);
+  after.resolve(Response.json(session));
+  await new Promise(setImmediate);
+  assert.ok(!classes.has("checking-session"));
+});

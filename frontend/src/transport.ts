@@ -32,22 +32,25 @@ export async function checkSession() {
 }
 
 export function watchSession() {
-  let running = false;
+  let current: symbol | undefined;
   let retry: ReturnType<typeof setTimeout>;
   const check = async () => {
     if (document.hidden) {
+      // A response started before this tab was hidden cannot authorize its next view.
+      current = undefined;
       document.documentElement.classList.add("checking-session");
       return;
     }
-    if (running || lifetime.signal.aborted) return;
-    running = true;
+    if (current || lifetime.signal.aborted) return;
+    const checkId = Symbol();
+    current = checkId;
     clearTimeout(retry);
     try {
       await checkSession();
-      if (!document.hidden)
+      if (current === checkId && !document.hidden)
         document.documentElement.classList.remove("checking-session");
     } catch (e) {
-      if (!lifetime.signal.aborted) {
+      if (current === checkId && !lifetime.signal.aborted) {
         document.documentElement.classList.add("checking-session");
         retry = setTimeout(
           check,
@@ -57,17 +60,19 @@ export function watchSession() {
         );
       }
     } finally {
-      running = false;
+      if (current === checkId) current = undefined;
     }
   };
   const signedOut = (e: StorageEvent) => {
     if (e.key === "intervia.signout") endSession();
   };
+  if (document.hidden) void check();
   const timer = setInterval(check, 60000);
   window.addEventListener("storage", signedOut);
   window.addEventListener("focus", check);
   document.addEventListener("visibilitychange", check);
   return () => {
+    current = undefined;
     clearInterval(timer);
     clearTimeout(retry);
     window.removeEventListener("storage", signedOut);
