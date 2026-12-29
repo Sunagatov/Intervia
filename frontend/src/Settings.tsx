@@ -118,7 +118,7 @@ function Options({
                 block: "nearest",
               }),
             );
-          } else fail("Save failed. Your changes are still here.");
+          }
         }}
       >
         <div className="addValue">

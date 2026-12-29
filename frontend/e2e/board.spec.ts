@@ -197,7 +197,9 @@ test("debounce, recover lost response, invalid input and competing session", asy
   });
   await p.locator("#f-website").fill("https://example.test");
   await p.locator("#f-industry").fill("Finance");
-  await expect(p.getByRole("alert")).toContainText("Save failed");
+  await expect(p.getByRole("alert")).toContainText(
+    "Save not confirmed. Retry sends the same request.",
+  );
   await p.getByText("Retry", { exact: true }).click();
   await expect(row).toContainText("Finance");
   expect(writes).toBe(2);
@@ -939,4 +941,90 @@ test("keyboard retry stays inside the editor and deletion waits for acknowledgem
   await expect(drawer).toHaveCount(0);
   await expect(company).toHaveCount(0);
   expect(deletes).toEqual([deletes[0], deletes[0]]);
+});
+
+test("a lost import response followed by another write never reports a rollback", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const name = "Acknowledgement " + unique();
+  await p.locator("#nav button").last().click();
+  await p.getByText("Import CSV", { exact: true }).click();
+  await p.locator("#csvFile").setInputFiles({
+    name: "attempt.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Company,Position\n" + name + ",Engineer"),
+  });
+  const writes: string[] = [];
+  await p.route("**/api/board", async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.continue();
+    writes.push(req.postData()!);
+    if (writes.length !== 1) return route.continue();
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(200);
+    const { revision, prefs } = await saved.json();
+    // Advance the revision independently before the original acknowledgement is lost.
+    const next = await route.fetch({
+      postData: {
+        request: crypto.randomUUID(),
+        revision,
+        commands: [{ action: "prefs", fields: prefs }],
+      },
+    });
+    expect(next.status()).toBe(200);
+    await route.abort();
+  });
+  p.once("dialog", (d) => d.accept());
+  await p.getByText("Confirm import", { exact: true }).click();
+  await p.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(p.locator("#drawer .failure")).toContainText("Another session");
+  expect(writes).toEqual([writes[0], writes[0]]);
+  const { rows } = await (await p.request.get("/api/board")).json();
+  const company = rows.find(
+    (r: { fields: { name: string } }) => r.fields.name === name,
+  );
+  expect(
+    rows.filter((r: { parent: string }) => r.parent === company.id),
+  ).toHaveLength(1);
+  await expect(p.locator("#drawer")).not.toContainText("No records changed");
+  await expect(p.locator("#drawer .failure")).toContainText(
+    "check what was saved",
+  );
+});
+
+test("closing export cancels pending print and leaves a new import untouched", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  await p.locator("#nav button").last().click();
+  await p.getByText("Export CSV", { exact: true }).click();
+  const session = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await p.route(
+    "**/api/session",
+    async (route) => {
+      const res = await route.fetch();
+      session.resolve();
+      await release.promise;
+      await route.fulfill({ response: res });
+    },
+    { times: 1 },
+  );
+  await p.getByRole("button", { name: "Print / PDF" }).click();
+  await session.promise;
+  await p.keyboard.press("Escape");
+  await p.getByText("Import CSV", { exact: true }).click();
+  const input = p.locator("#csvFile");
+  await expect(input).toBeVisible();
+  const response = p.waitForResponse("**/api/session");
+  release.resolve();
+  await (await response).finished();
+  await expect(input).toBeVisible();
+  await input.setInputFiles({
+    name: "draft.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Company,Position\nSample,Draft"),
+  });
+  await expect(p.locator(".preview")).toContainText("Draft");
 });

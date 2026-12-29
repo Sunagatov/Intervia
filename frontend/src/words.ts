@@ -410,18 +410,16 @@ export const ru: Record<string, string> = {
   "Minimum exceeds maximum.": "Минимум превышает максимум.",
   "Use HTTP or HTTPS links.": "Используйте ссылки HTTP или HTTPS.",
   "Enter a date.": "Укажите дату.",
-  "Check name, links, date, London time and currency.":
-    "Проверьте название, ссылки, дату, время по Лондону и валюту.",
   "Discard this new record?": "Отменить создание записи?",
   "Discard edits before deleting?": "Отменить правки перед удалением?",
-  "Another session changed the board. Copy your edit before reloading.":
-    "Данные изменены в другой сессии. Скопируйте правки перед обновлением страницы.",
+  "Another session changed the board. Copy your edits, reload and check what was saved before trying again.":
+    "Данные изменены в другой сессии. Скопируйте правки, обновите страницу и проверьте, что сохранилось, прежде чем повторять действие.",
   "Session expired. Sign in again.": "Сессия истекла. Войдите снова.",
   "Invalid or duplicate record. Check your changes.":
     "Неверная или повторная запись. Проверьте изменения.",
   "Wait for saving to finish.": "Дождитесь сохранения.",
-  "Save failed. Your changes are still here.":
-    "Не удалось сохранить. Правки остались в форме.",
+  "Save not confirmed. Retry sends the same request.":
+    "Сохранение не подтверждено. При повторе отправится тот же запрос.",
   Retry: "Повторить",
   Reload: "Обновить",
   "Connection failed. Retry": "Нет связи. Повторить",
@@ -459,7 +457,6 @@ export const ru: Record<string, string> = {
   Skip: "Пропустить",
   "Confirm import": "Подтвердить импорт",
   "Apply the reviewed changes?": "Применить проверенные изменения?",
-  "Import failed. No records changed.": "Ошибка импорта. Записи не изменены.",
   "Merge replaces only the non-empty fields shown for one existing application.":
     "При объединении обновятся только показанные непустые поля одного отклика.",
   Merged: "Объединено",
@@ -515,8 +512,6 @@ export const ru: Record<string, string> = {
   "Save decisions": "Сохранить",
   "Sign out of Intervia?": "Выйти из Intervia?",
   "No companies yet": "Компаний пока нет",
-  "No decisions were saved. Check the pending names.":
-    "Решения не сохранены. Проверьте названия компаний.",
 };
 export const tone = (s: string) =>
   ["Active", "In progress", "Applied", "Scheduled", "Rescheduled"].includes(s)

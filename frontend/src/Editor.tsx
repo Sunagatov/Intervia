@@ -170,6 +170,7 @@ export function Editor({
     } else setBusy(true);
     const seq = sequence.current;
     const id = row?.id || crypto.randomUUID();
+    setError("");
     const ok = await commit([
       {
         action: row ? "edit" : "create",
@@ -182,13 +183,10 @@ export function Editor({
         propose,
       },
     ]);
-    if (seq === sequence.current) {
-      if (ok) {
-        if ("referralPerson" in fields)
-          lastReferral.current = fields.referralPerson;
-        changed.current.clear();
-      }
-      setError(ok ? "" : "Check name, links, date, London time and currency.");
+    if (ok && seq === sequence.current) {
+      if ("referralPerson" in fields)
+        lastReferral.current = fields.referralPerson;
+      changed.current.clear();
     }
     setBusy(false);
     if (ok && !row) {

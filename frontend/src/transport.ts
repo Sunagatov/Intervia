@@ -152,18 +152,53 @@ export async function eraseAccount(confirmation: string, revision: number) {
 export async function personalData() {
   return (await request("/api/account/export")).blob();
 }
-export async function read(): Promise<State> {
-  return (await request("/api/board")).json();
-}
 type SaveResult = State | Pick<State, "revision" | "prefs">;
+
+function isMap(value: unknown) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// A 2xx response can still be incomplete. Keep an unconfirmed write queued
+// so the next attempt uses the original receipt and revision.
+function validateBoard(data: SaveResult, minimal = false) {
+  if (
+    !Number.isSafeInteger(data?.revision) ||
+    data.revision < 0 ||
+    !isMap(data.prefs)
+  )
+    throw new Error("Invalid board response");
+  if (minimal && !("rows" in data)) return;
+  if (
+    !("rows" in data) ||
+    !Array.isArray(data.rows) ||
+    !Array.isArray(data.catalogue) ||
+    !Array.isArray(data.proposals) ||
+    !isMap(data.vocab)
+  )
+    throw new Error("Incomplete board response");
+}
+
+export async function read(): Promise<State> {
+  const board: State = await (await request("/api/board")).json();
+  validateBoard(board);
+  return board;
+}
+
 function save(revision: number, commands: Change[]) {
   const body = JSON.stringify({
     request: crypto.randomUUID(),
     revision,
     commands,
   });
-  return async (): Promise<SaveResult> =>
-    (await request("/api/board", body, commands[0]?.action === "prefs")).json();
+  const minimal = commands[0]?.action === "prefs";
+  return async (): Promise<SaveResult> => {
+    const res = await request("/api/board", body, minimal);
+    const result: SaveResult = await res.json();
+    validateBoard(result, minimal);
+    if (result.revision !== revision + 1)
+      throw new Error("Unexpected save revision");
+    return result;
+  };
 }
 
 // Serialise commits, retry lost acknowledgements with the original request ID,

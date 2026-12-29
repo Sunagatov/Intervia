@@ -176,7 +176,7 @@ function saveError(status: number) {
   switch (status) {
     case 404:
     case 409:
-      return "Another session changed the board. Copy your edit before reloading.";
+      return "Another session changed the board. Copy your edits, reload and check what was saved before trying again.";
     case 401:
     case 403:
       return "Session expired. Sign in again.";
@@ -190,7 +190,7 @@ function saveError(status: number) {
     case 425:
       return "Wait for saving to finish.";
     default:
-      return "Save failed. Your changes are still here.";
+      return "Save not confirmed. Retry sends the same request.";
   }
 }
 

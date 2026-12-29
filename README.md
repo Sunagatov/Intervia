@@ -191,9 +191,9 @@ Company,Position,Status,Date,Priority,Job ID,Notes
 Orbit Finch,Platform Engineer,In progress,2026-04-02,High,OF-204,Prepare system design questions
 ```
 
-New company names in CSV imports stay private by default. Check **Submit new company names for review** to see the exact list before confirming. Only these names go to the administrator. The preview and contact list give current company names priority over aliases, including approved names you have not added yet. The preview uses unique aliases only when no current name matches. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Matching uses the job ID when both records have one and the position title otherwise. Merging unchanged notes preserves their formatting. Choose **Create** to keep repeated attempts separate.
+New company names in CSV imports stay private by default. Check **Submit new company names for review** to see the exact list before confirming. Only these names go to the administrator. The preview and contact list give current company names priority over aliases, including approved names you have not added yet. The preview uses unique aliases only when no current name matches. When two companies share an alias, use the current name in the file. Review duplicates before confirming. **Merge** updates only supplied, non-empty fields on a single matching application. Matching uses the job ID when both records have one and the position title otherwise. A blank cell, including one filled with nonbreaking spaces, leaves the existing value alone. Merging unchanged notes preserves their formatting. Choose **Create** to keep repeated attempts separate.
 
-The optional application columns include `Department`, `Team`, `Grade`, `Referral person` and `Gmail thread`. The export also includes `Interview format` on stage rows. Import reads applications only. Treat exports as private because they can include hidden records, names and mailbox links. The report escapes formula-like cells and contains selected fields only. Use a database backup for a full restore.
+The optional application columns include `Department`, `Team`, `Grade`, `Referral person` and `Gmail thread`. The export also includes `Interview format` on stage rows. Import reads applications only. Treat exports as private because they can include hidden records, names and mailbox links. The report escapes formula-like cells and contains selected fields only. Use a database backup for a full restore. Closing the export drawer while the session check is pending cancels the print or download request.
 
 </details>
 
@@ -226,7 +226,9 @@ An administrator-only `profile` command updates an existing company by ID. Its `
 
 The optional logo mirror uses a read-only directory (`LOGO_DIRECTORY`, default `/app/company-logos`). Each file is named `<sha256>.webp` and limited to 64 KiB. PostgreSQL stores the digest. The client requests images from Intervia and shows initials if an image is missing. Keep company files, private bucket credentials and the mirror outside source control.
 
-A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. In an editor or confirmation dialog, use Tab to reach **Retry**. During a record deletion the confirmation stays open until the server responds, including while a retry is pending. After a session expiry or revision conflict, copy any unsaved text before reloading. Intervia stops queued writes to protect the newer board.
+A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. In an editor or confirmation dialog, use Tab to reach **Retry**. During a record deletion the confirmation stays open until the server responds, including while a retry is pending. If a response is incomplete or the revision is unexpected, Intervia keeps the original request for **Retry** and pauses queued writes.
+
+If another session changes the board after a response is lost, even a successful import can return a conflict on retry. Copy unsaved text, reload and check which changes are present before repeating a batch. A conflict alone cannot tell you whether the original request succeeded.
 
 ### Rate limits
 

@@ -48,12 +48,19 @@ export function Exchange({
     names.every((name, i) => name === reviewedNames[i]);
 
   async function authorized(action: () => void) {
+    if (busy) return;
     if (pending()) return setError("Wait for saving to finish.");
+    const current = ++selection.current;
+    setBusy(true);
+    setError("");
     try {
       await checkSession();
-      action();
+      if (current === selection.current) action();
     } catch {
-      setError("Could not verify your session. Try again.");
+      if (current === selection.current)
+        setError("Could not verify your session. Try again.");
+    } finally {
+      if (current === selection.current) setBusy(false);
     }
   }
   function download() {
@@ -99,12 +106,20 @@ export function Exchange({
         label="Data management"
         title={t("Export your board")}
         error={error}
-        close={close}
+        close={() => {
+          selection.current++;
+          close();
+        }}
         footer={
           <>
-            <Button label="Print / PDF" click={() => void authorized(print)} />
+            <Button
+              label="Print / PDF"
+              disabled={busy}
+              click={() => void authorized(print)}
+            />
             <Button
               label="Download CSV"
+              disabled={busy}
               icon="download"
               style="primary"
               click={() => void authorized(download)}
@@ -148,6 +163,7 @@ export function Exchange({
     excluded;
   async function submit() {
     if (!rows || busy) return;
+    setError("");
     const commands = changes(rows, state);
     for (const command of commands)
       if (command.kind === "company" && !command.catalog)
@@ -159,7 +175,6 @@ export function Exchange({
     if (!commands.length || !confirm(t("Apply the reviewed changes?"))) return;
     setBusy(true);
     if (await commit(commands)) setResult(summary);
-    else setError("Import failed. No records changed.");
     setBusy(false);
   }
   return (

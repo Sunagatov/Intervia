@@ -2,13 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { identify, Writer } from "../src/transport.ts";
 
+function boardAt(revision) {
+  return {
+    revision,
+    rows: [],
+    prefs: {},
+    vocab: {},
+    catalogue: [],
+    proposals: [],
+  };
+}
+
 test("only the latest unsent preferences are stored, in order around edits", async (t) => {
   const posts = [];
   t.mock.method(globalThis, "fetch", async (path, options) => {
     if (path === "/api/session") return Response.json({ csrf: "test" });
     const body = JSON.parse(options.body);
     posts.push(body);
-    return Response.json({ revision: body.revision + 1 });
+    return Response.json(
+      body.commands[0].action === "prefs"
+        ? { revision: body.revision + 1, prefs: body.commands[0].fields }
+        : boardAt(body.revision + 1),
+    );
   });
   await identify();
   const writer = new Writer(5, () => {}, assert.fail);
@@ -46,7 +61,7 @@ test("an interrupted preference save retries its original ID and payload", async
         status: 503,
         headers: { "Retry-After": "5" },
       });
-    return Response.json({ revision: posts.at(-1).revision + 1 });
+    return Response.json(boardAt(posts.at(-1).revision + 1));
   });
   await identify();
   const failed = Promise.withResolvers();
@@ -97,7 +112,7 @@ test("a rejected command leaves subsequent valid writes on the same revision", a
     revisions.push(JSON.parse(options.body).revision);
     return revisions.length === 1
       ? new Response(null, { status: 422 })
-      : Response.json({ revision: 7 });
+      : Response.json(boardAt(7));
   });
   await identify();
   const errors = [];
@@ -124,7 +139,7 @@ test("a rate-limited save preserves its request ID, revision and queued edits", 
         status: 429,
         headers: { "Retry-After": "11" },
       });
-    return Response.json({ revision: JSON.parse(options.body).revision + 1 });
+    return Response.json(boardAt(JSON.parse(options.body).revision + 1));
   });
   await identify();
   const failure = Promise.withResolvers();
@@ -181,4 +196,44 @@ test("a pre-hide session check cannot reveal the board after a tab resumes", asy
   after.resolve(Response.json(session));
   await new Promise(setImmediate);
   assert.ok(!classes.has("checking-session"));
+});
+
+test("a malformed success never acknowledges an edit or advances queued writes", async (t) => {
+  const board = boardAt(8);
+  for (const partial of [
+    null,
+    {},
+    { revision: 8, prefs: {} },
+    { ...board, revision: 9 },
+    { ...board, rows: null },
+  ]) {
+    const posts = [];
+    const mock = t.mock.method(globalThis, "fetch", async (path, options) => {
+      if (path === "/api/session") return Response.json({ csrf: "test" });
+      posts.push(options.body);
+      return Response.json(
+        posts.length === 1
+          ? partial
+          : { ...board, revision: JSON.parse(options.body).revision + 1 },
+      );
+    });
+    await identify();
+    const failed = Promise.withResolvers();
+    const updates = [];
+    const writer = new Writer(
+      7,
+      (response) => updates.push(response),
+      failed.resolve,
+    );
+    const first = writer.send([{ action: "edit" }]);
+    const second = writer.send([{ action: "order" }]);
+    assert.equal(await Promise.race([failed.promise, first]), 500);
+    assert.deepEqual(updates, []);
+    assert.equal(posts.length, 1);
+    writer.retry();
+    assert.deepEqual(await Promise.all([first, second]), [true, true]);
+    assert.equal(posts[0], posts[1]);
+    assert.equal(JSON.parse(posts[2]).revision, 8);
+    mock.mock.restore();
+  }
 });

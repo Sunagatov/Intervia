@@ -18,7 +18,6 @@ export function Review({
     {},
   );
   const [saving, setSaving] = useState(false),
-    [error, setError] = useState(false),
     [query, search] = useState("");
   const visible = pending.filter((r) =>
     norm(r.fields.name).includes(norm(query)),
@@ -26,17 +25,13 @@ export function Review({
   const selected = pending.filter((r) => choices[r.id]);
   async function save() {
     setSaving(true);
-    setError(false);
     const decisions = selected.map(({ id, review }) => ({
       id,
       kind: review === "proposal" ? "proposal" : undefined,
       action: choices[id],
     }));
     if (await commit(decisions)) close();
-    else {
-      setSaving(false);
-      setError(true);
-    }
+    else setSaving(false);
   }
   return (
     <LibraryDialog title="Company names" close={close} busy={saving}>
@@ -117,11 +112,6 @@ export function Review({
           </div>
         ))}
       </div>
-      {error && (
-        <p role="alert">
-          {t("No decisions were saved. Check the pending names.")}
-        </p>
-      )}
       <footer>
         <button className="btn" disabled={saving} onClick={close}>
           {t("Cancel")}
