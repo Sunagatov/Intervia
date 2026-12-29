@@ -29,11 +29,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class BoardTest {
   @Autowired Board board;
   @Autowired JdbcTemplate db;
-  UUID a = randomUUID(),
-      b = randomUUID(),
-      co = randomUUID(),
-      app = randomUUID(),
-      stage = randomUUID();
+  Members.Workspace a, b;
+  UUID co = randomUUID(), app = randomUUID(), stage = randomUUID();
 
   Command cmd(String action, UUID id, String kind, UUID parent, Map<String, String> fields) {
     return new Command(
@@ -67,13 +64,22 @@ class BoardTest {
         Map.of("name", "Live coding", "status", "Not scheduled", "result", "Pending"));
   }
 
-  State apply(UUID owner, Command... changes) {
+  State apply(Members.Workspace owner, Command... changes) {
     return board.write(
         owner, new Change(randomUUID(), board.read(owner).revision(), List.of(changes)));
   }
 
+  private Members.Workspace member() {
+    return db.queryForObject(
+        "insert into tracker_member(email) values (?) returning workspace_id,access_id",
+        (r, i) -> new Members.Workspace(r.getObject(1, UUID.class), r.getObject(2, UUID.class)),
+        randomUUID() + "@example.test");
+  }
+
   @BeforeEach
   void init() {
+    a = member();
+    b = member();
     board.read(a);
     board.read(b);
   }
@@ -177,12 +183,12 @@ class BoardTest {
         () ->
             db.update(
                 "insert into contact_link(owner,record_id,contact_id) values(?,?,?)",
-                a,
+                a.id(),
                 app,
                 contact));
     assertThrows(
         DataIntegrityViolationException.class,
-        () -> db.update("update entry set parent=? where owner=? and id=?", co, a, stage));
+        () -> db.update("update entry set parent=? where owner=? and id=?", co, a.id(), stage));
   }
 
   @Test
@@ -314,7 +320,7 @@ class BoardTest {
   void mixedImportUsesOriginalMatchesAndAppendsAfterGaps() {
     apply(a, company(), role(app));
     // A pre-existing gap must not change the relative order of new rows.
-    db.update("update entry set position=70 where owner=? and id=?", a, app);
+    db.update("update entry set position=70 where owner=? and id=?", a.id(), app);
     var second = randomUUID();
     var another = randomUUID();
     var merge = cmd("merge", app, null, co, Map.of("jobId", "repeat", "team", "Red"));
@@ -518,8 +524,27 @@ class BoardTest {
   }
 
   @Test
+  void staleGrantCannotReadWriteOrRecreateAWorkspace() {
+    var original = apply(a, company());
+    UUID replacement = randomUUID();
+    db.update("update tracker_member set access_id=? where workspace_id=?", replacement, a.id());
+    var denied = org.springframework.security.access.AccessDeniedException.class;
+    assertThrows(denied, () -> board.read(a));
+    assertThrows(
+        denied,
+        () -> board.write(a, new Change(randomUUID(), original.revision(), List.of(role(app)))));
+    var current = new Members.Workspace(a.id(), replacement);
+    assertEquals(original, board.read(current));
+    board.eraseMember(current, original.revision());
+    assertThrows(denied, () -> board.read(current));
+    assertEquals(
+        0,
+        db.queryForObject("select count(*) from workspace where owner=?", Integer.class, a.id()));
+  }
+
+  @Test
   void concurrentFirstReadsSeeTheSameEmptyWorkspace() throws Exception {
-    UUID fresh = randomUUID();
+    var fresh = member();
     try (var executor = Executors.newFixedThreadPool(2)) {
       var start = new CyclicBarrier(2);
       Callable<State> read =

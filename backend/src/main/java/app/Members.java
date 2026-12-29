@@ -108,14 +108,17 @@ class Members {
     throw new OAuth2AuthenticationException("access_denied");
   }
 
-  Optional<UUID> workspace(Authentication user) {
-    if (Access.isOwner(user)) return Optional.of(ownerId);
+  record Workspace(UUID id, UUID grant) {}
+
+  Optional<Workspace> workspace(Authentication user) {
+    if (Access.isOwner(user)) return Optional.of(new Workspace(ownerId, null));
     if (user == null || !user.isAuthenticated() || !(user.getPrincipal() instanceof Principal p))
       return Optional.empty();
     return Optional.ofNullable(
             db.queryForObject(
                 "select intervia.active_workspace(?,?)", UUID.class, p.access, p.getSubject()))
-        .filter(id -> !id.equals(ownerId));
+        .filter(id -> !id.equals(ownerId))
+        .map(id -> new Workspace(id, p.access));
   }
 
   boolean sharedLogo(Authentication user, String key) {

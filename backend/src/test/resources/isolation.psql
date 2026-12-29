@@ -20,6 +20,11 @@ BEGIN
  IF EXISTS(SELECT FROM intervia.workspace) THEN RAISE EXCEPTION 'Missing scope exposed trackers'; END IF;
  PERFORM set_config('intervia.workspace',a::text,true);
  INSERT INTO intervia.workspace(owner) VALUES(a);
+ PERFORM set_config('intervia.moderator','on',true);
+ INSERT INTO intervia.tracker_member(email,workspace_id) VALUES(a::text||'@example.test',a);
+ PERFORM set_config('intervia.moderator','off',true);
+ IF NOT EXISTS(SELECT FROM intervia.tracker_member WHERE workspace_id=a AND access_id IS NOT NULL)
+   THEN RAISE EXCEPTION 'Cannot check current grant'; END IF;
  BEGIN
    INSERT INTO intervia.workspace(owner) VALUES(b);
    RAISE EXCEPTION 'Accepted wrong owner';
@@ -27,6 +32,9 @@ BEGIN
  END;
  PERFORM set_config('intervia.workspace',b::text,true);
  IF EXISTS(SELECT FROM intervia.workspace) THEN RAISE EXCEPTION 'Wrong owner visible'; END IF;
+ IF EXISTS(SELECT FROM intervia.tracker_member) THEN RAISE EXCEPTION 'Wrong invitation visible'; END IF;
+ DELETE FROM intervia.tracker_member WHERE workspace_id=a;
+ IF FOUND THEN RAISE EXCEPTION 'Wrong invitation deleted'; END IF;
  IF EXISTS(SELECT FROM intervia.entry) THEN RAISE EXCEPTION 'Wrong records visible'; END IF;
  DELETE FROM intervia.workspace;
  IF FOUND THEN RAISE EXCEPTION 'Wrong owner deleted'; END IF;

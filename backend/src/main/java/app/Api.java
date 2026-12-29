@@ -27,7 +27,7 @@ class Api {
     this.members = members;
   }
 
-  private UUID owner(Authentication session) {
+  private Members.Workspace workspace(Authentication session) {
     return members
         .workspace(session)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
@@ -41,12 +41,12 @@ class Api {
 
   @GetMapping("/board")
   State get(Authentication user) {
-    return board.read(owner(user));
+    return board.read(workspace(user));
   }
 
   @GetMapping("/account/export")
   ResponseEntity<?> export(Authentication user) {
-    var state = board.read(owner(user));
+    var state = board.read(workspace(user));
     String email =
         user.getPrincipal()
                 instanceof org.springframework.security.oauth2.core.oidc.user.OidcUser google
@@ -91,7 +91,7 @@ class Api {
     if (!"DELETE".equals(erase.confirmation()) || erase.revision() == null)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
     try {
-      board.eraseMember(owner(user), erase.revision());
+      board.eraseMember(workspace(user), erase.revision());
     } catch (OptimisticLockingFailureException
         | EmptyResultDataAccessException
         | IllegalArgumentException e) {
@@ -109,13 +109,14 @@ class Api {
     try {
       if (change.commands() != null && change.commands().size() > 2000)
         throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
-      var workspace = owner(user);
+      var workspace = workspace(user);
       if (!Access.isOwner(user)
           && change.commands() != null
           && change.commands().stream().filter(Objects::nonNull).anyMatch(Command::requiresAdmin))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       var feature = RateLimits.batch(change.commands());
-      if (feature != null && !limits.allow(feature, workspace.toString(), response)) return null;
+      if (feature != null && !limits.allow(feature, workspace.id().toString(), response))
+        return null;
       return board.write(workspace, change, "return=minimal".equals(prefer));
     } catch (OptimisticLockingFailureException e) {
       throw new ResponseStatusException(HttpStatus.CONFLICT);

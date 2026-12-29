@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.dao.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 import tools.jackson.core.type.TypeReference;
@@ -82,19 +83,30 @@ class Board {
         moderator ? "on" : "off");
   }
 
+  // A revoke and restore can complete while a request waits for the workspace lock.
+  // Check the original grant in a fresh READ COMMITTED statement after that wait.
+  private void requireCurrentGrant(Members.Workspace access) {
+    if (access.id().equals(admin)) return;
+    if (!db.queryForObject(
+        "select exists(select from tracker_member where workspace_id=? and access_id=?)",
+        Boolean.class,
+        access.id(),
+        access.grant())) throw new AccessDeniedException("Inactive invitation");
+  }
+
   @Transactional
-  public void eraseMember(UUID workspace, long expectedRevision) {
+  public void eraseMember(Members.Workspace access, long expectedRevision) {
+    UUID workspace = access.id();
     check(!workspace.equals(admin), "Cannot remove the administrator");
     scope(workspace, false);
     if (db.queryForObject(
             "select revision from workspace where owner=? for update", Long.class, workspace)
         != expectedRevision) throw new OptimisticLockingFailureException("Reload");
-    check(
-        db.update(
-                "delete from tracker_member where workspace_id=? and access_id is not null",
-                workspace)
-            == 1,
-        "Inactive account");
+    if (db.update(
+            "delete from tracker_member where workspace_id=? and access_id=?",
+            workspace,
+            access.grant())
+        != 1) throw new AccessDeniedException("Inactive invitation");
     db.update("delete from entry where owner=?", workspace);
     db.update("delete from receipt where owner=?", workspace);
     check(
@@ -104,13 +116,17 @@ class Board {
   // All writes lock the same workspace. The shared lock keeps the snapshot
   // consistent while allowing simultaneous readers, including on first login.
   @Transactional
-  public State read(UUID owner) {
+  public State read(Members.Workspace access) {
+    UUID owner = access.id();
     scope(owner, owner.equals(admin));
     String sql = "select * from workspace where owner=? for share";
     var workspace = db.queryForList(sql, owner);
-    if (!workspace.isEmpty()) return snapshot(owner, workspace.getFirst());
-    db.update("insert into workspace(owner) values (?) on conflict do nothing", owner);
-    return snapshot(owner, db.queryForMap(sql, owner));
+    if (workspace.isEmpty()) {
+      db.update("insert into workspace(owner) values (?) on conflict do nothing", owner);
+      workspace = db.queryForList(sql, owner);
+    }
+    requireCurrentGrant(access);
+    return snapshot(owner, workspace.getFirst());
   }
 
   private Map<String, List<String>> vocabulary(Map<String, Object> state) {
@@ -184,16 +200,18 @@ class Board {
 
   // One locked revision covers hierarchy, relationship updates and preference writes.
   @Transactional
-  public State write(UUID owner, Change change) {
-    return (State) write(owner, change, false);
+  public State write(Members.Workspace access, Change change) {
+    return (State) write(access, change, false);
   }
 
   @Transactional
-  public SaveResult write(UUID owner, Change change, boolean minimal) {
+  public SaveResult write(Members.Workspace access, Change change, boolean minimal) {
+    UUID owner = access.id();
     change.validateInput();
     scope(owner, owner.equals(admin));
     boolean preferencesOnly = minimal && "prefs".equals(change.commands().getFirst().action());
     var workspace = db.queryForMap("select * from workspace where owner=? for update", owner);
+    requireCurrentGrant(access);
     long revision = (long) workspace.get("revision");
     if (db.update(
             "insert into receipt(owner,request_id) values(?,?) on conflict do nothing",

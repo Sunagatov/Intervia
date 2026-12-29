@@ -208,6 +208,13 @@ class GoogleLoginTest {
     }
   }
 
+  private static JsonNode proposalNamed(JsonNode board, String name) {
+    return board.get("proposals").values().stream()
+        .filter(p -> p.get("name").asString().equals(name))
+        .findFirst()
+        .orElseThrow();
+  }
+
   @Test
   void onlyOwnerCanOpenTheBoardAndLogoutRevokesAccess() throws Exception {
     try (var other = new Browser()) {
@@ -389,7 +396,7 @@ class GoogleLoginTest {
               otherCompany.toString(),
               email)) assertFalse(adminBoard.toString().contains(secret));
       assertFalse(other.get("/api/board").toString().contains(suggestion));
-      String proposal = adminBoard.get("proposals").get(0).get("id").asString();
+      String proposal = proposalNamed(adminBoard, suggestion).get("id").asString();
       String decision =
           """
           {"action":"approve","kind":"proposal","id":"%s"}
@@ -401,8 +408,7 @@ class GoogleLoginTest {
               .formatted(otherCompany, suggestion),
           200);
       admin.write(decision.formatted(proposal), 422);
-      var fresh = admin.get("/api/board").get("proposals").get(0);
-      assertEquals("Updated " + suggestion, fresh.get("name").asString());
+      var fresh = proposalNamed(admin.get("/api/board"), "Updated " + suggestion);
       admin.write(decision.formatted(fresh.get("id").asString()), 200);
       assertTrue(other.get("/api/board").toString().contains("Updated " + suggestion));
       var mine = member.get("/api/board");
@@ -573,6 +579,66 @@ class GoogleLoginTest {
       member.request("/api/board", change, csrf, 200);
       assertEquals(1, member.get("/api/board").get("revision").asLong());
       admin.grant(email, false, 200);
+    }
+  }
+
+  @Test
+  void queuedRequestsCannotUseARestoredInvitation(
+      @org.springframework.beans.factory.annotation.Autowired javax.sql.DataSource source)
+      throws Exception {
+    String id = UUID.randomUUID().toString(), email = id + "@gmail.com";
+    try (var admin = new Browser();
+        var member = new Browser();
+        var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        var lock = source.getConnection()) {
+      admin.login("owner-id", "owner@example.test", "");
+      admin.grant(email, true, 200);
+      member.login(id, email, "");
+      var board = member.get("/api/board");
+      String csrf = member.get("/api/session").get("csrf").asString();
+      lock.setAutoCommit(false);
+      try (var statement =
+          lock.prepareStatement(
+              "select 1 from workspace where owner=(select workspace_id from tracker_member where"
+                  + " email=?) for update")) {
+        statement.setString(1, email);
+        assertTrue(statement.executeQuery().next());
+      }
+      var queued =
+          executor.submit(
+              () ->
+                  member.request(
+                      "/api/account/delete",
+                      """
+                      {"confirmation":"DELETE","revision":0}
+                      """,
+                      csrf,
+                      403));
+      // Wait for the actual lock conflict, not a scheduling delay.
+      try (var waiting =
+          lock.prepareStatement(
+              "select exists(select from pg_stat_activity where"
+                  + " pg_backend_pid()=any(pg_blocking_pids(pid)))")) {
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        while (true) {
+          try (var result = waiting.executeQuery()) {
+            assertTrue(result.next());
+            if (result.getBoolean(1)) break;
+          }
+          assertTrue(System.nanoTime() < deadline, "Request did not reach the workspace lock");
+          Thread.sleep(20);
+        }
+        admin.grant(email, false, 200);
+        admin.grant(email, true, 200);
+      } finally {
+        lock.rollback();
+      }
+      queued.get(10, java.util.concurrent.TimeUnit.SECONDS);
+      member.request("/api/board", null, null, 403);
+      try (var restored = new Browser()) {
+        restored.login(id, email, "");
+        assertEquals(board, restored.get("/api/board"));
+      }
     }
   }
 }
