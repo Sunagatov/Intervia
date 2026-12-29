@@ -1,9 +1,9 @@
 package app;
 
-import static app.Board.existing;
 import static app.Rules.*;
 
 import java.util.*;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -13,7 +13,7 @@ final class EntryChanges {
   private final JsonMapper json;
   private final UUID owner;
   private final boolean admin;
-  private final Map<UUID, Entry> entries;
+  private final Map<UUID, Entry> entries = new HashMap<>();
   private final Map<String, List<String>> vocab;
   private final Map<UUID, String> catalogue = new HashMap<>();
   private final Set<String> approvedNames = new HashSet<>();
@@ -35,13 +35,13 @@ final class EntryChanges {
       JsonMapper json,
       UUID owner,
       boolean admin,
-      Map<UUID, Entry> entries,
+      List<Entry> initial,
       Map<String, List<String>> vocab) {
     this.db = db;
     this.json = json;
     this.owner = owner;
     this.admin = admin;
-    this.entries = entries;
+    initial.forEach(e -> entries.put(e.id(), e));
     this.vocab = vocab;
   }
 
@@ -104,14 +104,20 @@ final class EntryChanges {
           json.writeValueAsString(contactLinks));
   }
 
+  private Entry existing(UUID id) {
+    var entry = entries.get(id);
+    if (entry == null) throw new EmptyResultDataAccessException(1);
+    return entry;
+  }
+
   private boolean needsCatalogue(Command c) {
     if ("create".equals(c.action())) return c.catalog() != null || "company".equals(c.kind());
-    return existing(entries, c.id()).catalog() != null;
+    return existing(c.id()).catalog() != null;
   }
 
   private void save(Command c) {
     boolean create = "create".equals(c.action());
-    Entry old = create ? null : existing(entries, c.id());
+    Entry old = create ? null : existing(c.id());
     check(!create || !entries.containsKey(c.id()), "Duplicate identifier");
     String kind = create ? c.kind() : old.kind();
     UUID parent = create ? c.parent() : old.parent();
@@ -124,7 +130,7 @@ final class EntryChanges {
                   .containsAll(c.fields().keySet()),
           "Invalid company profile");
     if (parent != null) {
-      Entry p = existing(entries, parent);
+      Entry p = existing(parent);
       check(
           ("company".equals(p.kind()) && "application".equals(kind))
               || ("application".equals(p.kind()) && "stage".equals(kind)),
@@ -164,7 +170,7 @@ final class EntryChanges {
     List<UUID> previousLinks = create ? List.of() : old.links();
     List<UUID> links = c.links() == null ? previousLinks : c.links();
     check(links.isEmpty() || Set.of("application", "stage").contains(kind), "Invalid contacts");
-    for (UUID id : links) check(existing(entries, id).kind().equals("contact"), "Invalid contact");
+    for (UUID id : links) check(existing(id).kind().equals("contact"), "Invalid contact");
     if (catalog != null && !admin) values.remove("logoKey");
     if (create) inserts.add(new Insert(c.id(), kind, parent, values, nextPosition++, catalog));
     else updates.add(new Object[] {json.writeValueAsString(values), owner, c.id()});

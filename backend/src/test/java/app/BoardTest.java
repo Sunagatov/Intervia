@@ -186,6 +186,36 @@ class BoardTest {
   }
 
   @Test
+  void reorderingRootsAndConfirmingDeletionStayWithinOneWorkspace() {
+    UUID second = randomUUID(), person = randomUUID(), other = randomUUID();
+    var next = cmd("create", second, "company", null, Map.of("name", "Second", "status", "Active"));
+    var contact = cmd("create", person, "contact", null, Map.of("name", "Private"));
+    var before = apply(a, company(), next, contact, role(app), role(other), round(stage));
+    // The primary key includes the workspace. Another member can use the same record IDs.
+    var separate = apply(b, company(), role(app), round(stage), round(randomUUID()));
+    var badOrder =
+        new Command(
+            "order", co, null, null, null, null, null, List.of(co, person), null, null, null);
+    assertThrows(IllegalArgumentException.class, () -> apply(a, badOrder));
+    assertEquals(before, board.read(a));
+    var sorted =
+        apply(
+            a,
+            new Command(
+                "order", co, null, null, null, null, null, List.of(second, co), null, null, null));
+    assertEquals(second, sorted.rows().getFirst().id());
+    var stale = new Command("delete", app, null, null, null, null, null, null, 0, 2, null);
+    assertThrows(IllegalArgumentException.class, () -> apply(a, stale));
+    assertEquals(sorted, board.read(a));
+    var remaining =
+        apply(a, new Command("delete", app, null, null, null, null, null, null, 0, 1, null));
+    assertEquals(
+        Set.of(co, second, person, other),
+        remaining.rows().stream().map(Entry::id).collect(Collectors.toSet()));
+    assertEquals(separate, board.read(b));
+  }
+
+  @Test
   void atomicBatchAndReorder() {
     assertThrows(
         IllegalArgumentException.class,

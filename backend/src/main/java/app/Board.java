@@ -233,38 +233,65 @@ class Board {
 
   private void apply(UUID owner, Map<String, Object> workspace, List<Command> commands) {
     var first = commands.getFirst();
-    if ("vocab".equals(first.action())) {
-      addOption(owner, vocabulary(workspace), first);
-      return;
-    }
-    // A mutation needs private records, not the response's full catalogue and review queue.
-    var entries = new LinkedHashMap<UUID, Entry>();
-    var required = "edit".equals(first.action()) ? editRows(owner, first) : rows(owner);
-    required.forEach(e -> entries.put(e.id(), e));
-    if (first.review()) {
-      var own = new LinkedHashMap<UUID, String>();
-      var proposals = new LinkedHashMap<UUID, String>();
-      for (Command c : commands) {
-        if ("proposal".equals(c.kind())) proposals.put(c.id(), c.action());
-        else {
-          check("pending".equals(existing(entries, c.id()).review()), "Already reviewed");
-          own.put(c.id(), c.action());
-        }
-      }
-      if (!own.isEmpty()) review(owner, own);
-      if (!proposals.isEmpty()) {
-        check(owner.equals(admin), "Only the administrator can review submissions");
-        reviewMembers(proposals);
-      }
-      return;
-    }
     switch (first.action()) {
-      case "order" -> reorder(owner, entries, first);
-      case "delete" -> delete(owner, entries, first);
+      case "vocab" -> addOption(owner, vocabulary(workspace), first);
+      case "order" -> reorder(owner, first);
+      case "delete" -> delete(owner, first);
+      case "approve", "reject" -> reviewBatch(owner, commands);
       case "create", "edit", "merge", "profile" ->
-          new EntryChanges(db, json, owner, owner.equals(admin), entries, vocabulary(workspace))
+          new EntryChanges(
+                  db,
+                  json,
+                  owner,
+                  owner.equals(admin),
+                  mutationEntries(owner, commands),
+                  vocabulary(workspace))
               .apply(commands);
       default -> throw new IllegalArgumentException("Unsupported change");
+    }
+  }
+
+  private List<Entry> mutationEntries(UUID owner, List<Command> commands) {
+    var first = commands.getFirst();
+    if ("edit".equals(first.action())) return editRows(owner, first);
+    // A merge must consider all original applications, including repeated attempts.
+    if (commands.stream().anyMatch(c -> "merge".equals(c.action()))) return rows(owner);
+
+    // Profiles and creates need only their targets and references. Earlier creates
+    // in the same batch are added to the lookup by EntryChanges.
+    var ids = new HashSet<UUID>();
+    for (var c : commands) {
+      ids.add(c.id());
+      if (c.parent() != null) ids.add(c.parent());
+      if (c.links() != null) ids.addAll(c.links());
+    }
+    return db.query(ROWS + " and e.id=any(?::uuid[])", this::row, owner, ids.toArray(UUID[]::new));
+  }
+
+  private void reviewBatch(UUID owner, List<Command> commands) {
+    var own = new LinkedHashMap<UUID, String>();
+    var proposals = new LinkedHashMap<UUID, String>();
+    for (Command c : commands) {
+      if ("proposal".equals(c.kind())) proposals.put(c.id(), c.action());
+      else own.put(c.id(), c.action());
+    }
+    if (!own.isEmpty()) {
+      var states =
+          db.queryForList(
+              """
+              select s.state from entry e left join submission s on s.owner=e.owner and s.company_id=e.id
+              where e.owner=? and e.id=any(?::uuid[])
+              """,
+              String.class,
+              owner,
+              own.keySet().toArray(UUID[]::new));
+      if (states.size() != own.size()) throw new EmptyResultDataAccessException(own.size());
+      check(states.stream().allMatch("pending"::equals), "Already reviewed");
+      review(owner, own);
+    }
+    if (!proposals.isEmpty()) {
+      check(owner.equals(admin), "Only the administrator can review submissions");
+      reviewMembers(proposals);
     }
   }
 
@@ -289,14 +316,19 @@ class Board {
         owner);
   }
 
-  private void reorder(UUID owner, Map<UUID, Entry> entries, Command c) {
-    Entry target = existing(entries, c.id());
+  private void reorder(UUID owner, Command c) {
     var siblings =
-        entries.values().stream()
-            .filter(
-                e -> Objects.equals(e.parent(), target.parent()) && e.kind().equals(target.kind()))
-            .map(Entry::id)
-            .toList();
+        db.queryForList(
+            """
+            select sibling.id from entry target join entry sibling
+              on sibling.owner=target.owner and sibling.kind=target.kind
+              and sibling.parent is not distinct from target.parent
+            where target.owner=? and target.id=?
+            """,
+            UUID.class,
+            owner,
+            c.id());
+    if (siblings.isEmpty()) throw new EmptyResultDataAccessException(1);
     check(
         c.order() != null
             && c.order().size() == siblings.size()
@@ -313,31 +345,25 @@ class Board {
         owner);
   }
 
-  private void delete(UUID owner, Map<UUID, Entry> entries, Command c) {
-    Entry target = existing(entries, c.id());
-    var children =
-        entries.values().stream()
-            .filter(e -> target.id().equals(e.parent()) && e.kind().equals("application"))
-            .map(Entry::id)
-            .collect(java.util.stream.Collectors.toSet());
-    long stages =
-        entries.values().stream()
-            .filter(
-                e ->
-                    e.kind().equals("stage")
-                        && (target.id().equals(e.parent()) || children.contains(e.parent())))
-            .count();
+  private void delete(UUID owner, Command c) {
+    // A stage belongs to a child application or directly to the selected application.
+    var counts =
+        db.queryForMap(
+            """
+            select count(distinct a.id)::int as applications, count(s.id)::int as stages
+            from entry target
+            left join entry a on a.owner=target.owner and a.parent=target.id and a.kind='application'
+            left join entry s on s.owner=target.owner and s.parent=coalesce(a.id,target.id) and s.kind='stage'
+            where target.owner=? and target.id=?
+            group by target.id
+            """,
+            owner,
+            c.id());
     check(
-        Objects.equals(c.applications(), children.size())
-            && Objects.equals(c.stages(), (int) stages),
+        Objects.equals(c.applications(), counts.get("applications"))
+            && Objects.equals(c.stages(), counts.get("stages")),
         "Confirm affected records");
-    db.update("delete from entry where owner=? and id=?", owner, target.id());
-  }
-
-  static Entry existing(Map<UUID, Entry> entries, UUID id) {
-    var entry = entries.get(id);
-    if (entry == null) throw new EmptyResultDataAccessException(1);
-    return entry;
+    db.update("delete from entry where owner=? and id=?", owner, c.id());
   }
 
   // Opaque IDs change on rename. Lock affected workspaces before resolving
