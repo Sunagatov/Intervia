@@ -8,6 +8,9 @@ import {
 } from "react";
 import { paths, tone } from "./words";
 import { translate, type Row, type Translate } from "./model";
+export const DrawerHost = createContext<(host: HTMLElement | null) => void>(
+  () => {},
+);
 export const I18n = createContext<Translate>((s) => s);
 export const useT = () => useContext(I18n);
 export function PolicyLinks({ lang }: { lang: string }) {
@@ -155,29 +158,32 @@ export function Drawer({
 }) {
   const t = useT(),
     ref = useRef<HTMLElement>(null);
+  const register = useContext(DrawerHost);
   useLayoutEffect(() => {
     const shell = document.querySelector<HTMLElement>(".shell")!,
       prev = document.activeElement as HTMLElement;
     shell.inert = true;
     document.body.classList.add("drawer-open");
     const box = ref.current!;
+    register(box);
     const target =
       box.querySelector<HTMLElement>(
         ".drawer-body input:not([readonly]),.drawer-body select,.drawer-body button",
       ) || box.querySelector("button")!;
     target.focus({ preventScroll: true });
     return () => {
+      register(null);
       shell.inert = false;
       document.body.classList.remove("drawer-open");
       prev?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [register]);
   useLayoutEffect(() => {
     function handle(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Tab" && ref.current) {
         const nodes = ref.current.querySelectorAll<HTMLElement>(
-          "button:enabled,input:enabled,textarea,select,[contenteditable=true]",
+          "button:enabled,input:enabled:not([type=hidden]),textarea:enabled,select:enabled,a[href],[contenteditable=true]",
         );
         const first = nodes[0],
           last = nodes[nodes.length - 1];

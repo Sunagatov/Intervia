@@ -226,7 +226,7 @@ An administrator-only `profile` command updates an existing company by ID. Its `
 
 The optional logo mirror uses a read-only directory (`LOGO_DIRECTORY`, default `/app/company-logos`). Each file is named `<sha256>.webp` and limited to 64 KiB. PostgreSQL stores the digest. The client requests images from Intervia and shows initials if an image is missing. Keep company files, private bucket credentials and the mirror outside source control.
 
-A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. After a session expiry or revision conflict, copy any unsaved text before reloading. Intervia stops queued writes to protect the newer board.
+A missing session on a board read returns `401`. An invalid CSRF token returns `403`. A stale revision returns `409` and invalid field values return `422`. Retry an interrupted save from the same tab. In an editor or confirmation dialog, use Tab to reach **Retry**. During a record deletion the confirmation stays open until the server responds, including while a retry is pending. After a session expiry or revision conflict, copy any unsaved text before reloading. Intervia stops queued writes to protect the newer board.
 
 ### Rate limits
 
@@ -262,7 +262,7 @@ Counters live in memory and reset on restart. Before scaling beyond one instance
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create a **Web application** OAuth client. Register the exact HTTPS redirect URI `https://your-host/login/oauth2/code/google`. Set the audience and add test users if the app is in testing.
 2. Store the client ID and secret in the server's secret manager. Set `ORIGIN` to the HTTPS origin without a trailing slash. Enable the `google` profile and restart the server. Leave this profile off for password-only access.
 3. Sign in as the administrator and open **Settings → Member access**. Enter an exact Gmail or Google Workspace address and choose **Allow**. Intervia sends no email. Share the site address separately. With an empty list, only the administrator has access.
-4. Members choose **Continue with Google**. The first sign-in binds the invitation to the verified Google subject and a new workspace. Revoke access to block subsequent requests, including from existing sessions. Restoring access keeps the same tracker and requires a fresh sign-in.
+4. Members choose **Continue with Google**. The first sign-in binds the invitation to the verified Google subject and a new workspace. Revoke access to block subsequent requests, including from existing sessions. Restoring access keeps the same tracker and requires a fresh sign-in. Board reads, exports, saves and account deletion check the original invitation again after waiting for the workspace lock. A restored invitation cannot authorise a queued request from the old session.
 
 Spring Security validates the ID token, PKCE, state and nonce with the `openid` and `email` scopes. A Workspace invitation also requires the Google hosted domain to match. The configured owner stays the sole administrator. The owner's Google and password logins both use the original `OWNER_ID`.
 

@@ -124,6 +124,11 @@ test("hierarchy, keyboard, save on close, duplicate, drag, filters, deletion cou
   const stages = p.locator(".row.stage").filter({ hasText: name });
   await expect(stages.first()).not.toHaveAttribute("data-tone");
   await expect(stages.first()).toContainText("14:30");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await expect(stages.first().locator(".mobilemeta")).toContainText(
+    "14:30 · 45 min",
+  );
+  await p.setViewportSize({ width: 1280, height: 800 });
   await stages.first().click();
   await p.locator("#f-questions").fill("опрос " + name);
   await p.keyboard.press("Escape");
@@ -890,4 +895,48 @@ test("Public policies work in both languages without opening the tracker", async
   }
   for (const url of ["/api/board", "/api/account/export", "/api/admin/members"])
     expect((await page.request.get(url)).status()).toBe(401);
+});
+
+test("keyboard retry stays inside the editor and deletion waits for acknowledgement", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const name = "Waiting " + unique();
+  await add(p, name);
+  const company = p.locator(".row.company").filter({ hasText: name });
+  await company.locator(".record-name").click();
+  const drawer = p.locator("#drawer");
+  const edits: string[] = [];
+  const deletes: string[] = [];
+  await p.route("**/api/board", async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.continue();
+    const action = req.postDataJSON().commands[0].action;
+    const requests =
+      action === "edit" ? edits : action === "delete" ? deletes : null;
+    if (requests) {
+      requests.push(req.postData()!);
+      if (requests.length === 1) return route.fulfill({ status: 503 });
+    }
+    return route.continue();
+  });
+  await p.locator("#f-industry").fill("Publishing");
+  await expect(p.getByRole("alert")).toBeVisible();
+  await drawer.locator(".drawer-footer").getByText("Close").press("Tab");
+  const retry = drawer.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeFocused();
+  await p.keyboard.press("Enter");
+  await expect(company).toContainText("Publishing");
+  expect(edits).toEqual([edits[0], edits[0]]);
+  await drawer.getByText("Delete", { exact: true }).click();
+  const dialog = p.locator("dialog");
+  await dialog.getByText("Delete", { exact: true }).click();
+  await expect(dialog.getByText("Retry", { exact: true })).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(dialog.getByText("Delete", { exact: true })).toBeDisabled();
+  await dialog.getByText("Retry", { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(drawer).toHaveCount(0);
+  await expect(company).toHaveCount(0);
+  expect(deletes).toEqual([deletes[0], deletes[0]]);
 });

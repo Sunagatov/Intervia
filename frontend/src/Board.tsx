@@ -322,6 +322,11 @@ export function Board({
       ongoing = children.filter(active).length,
       done = children.filter((s) => s.fields.status === "Completed").length;
     const date = f.date ? dateFormat.format(new Date(f.date)) : "—";
+    const schedule = stage
+      ? [f.time, f.duration && f.duration + " " + t("min")]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
     const toggleBtn = (
       <button
         type="button"
@@ -386,7 +391,7 @@ export function Board({
         : ""
       : [
           !p.noDate && f.date ? date : "",
-          !p.noDate && stage && f.time,
+          !p.noDate && schedule,
           !p.noResult &&
             (stage
               ? t(f.result || "")
@@ -468,12 +473,7 @@ export function Board({
         </div>
         <div className={"date cell-date" + (p.noDate ? " col-hidden" : "")}>
           {date}
-          {stage && f.time && (
-            <span className="date-clock">
-              {f.time}
-              {f.duration ? " · " + f.duration + " " + t("min") : ""}
-            </span>
-          )}
+          {schedule && <span className="date-clock">{schedule}</span>}
         </div>
         <div
           className={"muted cell-result" + (p.noResult ? " col-hidden" : "")}

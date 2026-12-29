@@ -5,8 +5,8 @@ import "./style.css";
 import { Board } from "./Board";
 import { Editor } from "./Editor";
 import { Exchange } from "./Exchange";
-import { Icon, Button, I18n, PolicyLinks, useT } from "./ui";
-import { AlertHost } from "./LibraryDialog";
+import { Icon, Button, DrawerHost, I18n, PolicyLinks, useT } from "./ui";
+import { AlertHost, useModal } from "./LibraryDialog";
 import { Directory } from "./Directory";
 import { useCooldown, waitMessage } from "./useCooldown";
 import { Settings } from "./Settings";
@@ -219,10 +219,8 @@ function DeleteConfirmation({
   onDeleted: () => void;
 }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
+  const [busy, setBusy] = useState(false);
   const { get } = tree(rows);
   const apps = deleting.kind === "company" ? get(deleting.id) : [];
   const stages =
@@ -230,8 +228,16 @@ function DeleteConfirmation({
       ? get(deleting.id)
       : apps.flatMap((a) => get(a.id));
   return (
-    <dialog ref={dialog} onCancel={close}>
-      <h3>
+    <dialog
+      ref={dialog}
+      aria-busy={busy}
+      aria-labelledby="delete-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <h3 id="delete-title">
         {t("Delete")} {deleting.fields.name}?
       </h3>
       <p>
@@ -239,25 +245,31 @@ function DeleteConfirmation({
         {stages.length}
       </p>
       <div className="actions-pair">
-        <button type="button" className="btn" autoFocus onClick={close}>
+        <button
+          type="button"
+          className="btn"
+          autoFocus
+          disabled={busy}
+          onClick={close}
+        >
           {t("Cancel")}
         </button>
         <Button
           label="Delete"
           style="danger"
-          click={() => {
+          disabled={busy}
+          click={async () => {
+            setBusy(true);
+            const deleted = await commit([
+              {
+                action: "delete",
+                id: deleting.id,
+                applications: apps.length,
+                stages: stages.length,
+              },
+            ]);
             close();
-            void commit(
-              [
-                {
-                  action: "delete",
-                  id: deleting.id,
-                  applications: apps.length,
-                  stages: stages.length,
-                },
-              ],
-              onDeleted,
-            );
+            if (deleted) onDeleted();
           }}
         />
       </div>
@@ -300,6 +312,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
     ((!prefs.theme || prefs.theme === "system") && systemDark);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [alertHost, setAlertHost] = useState<HTMLDialogElement | null>(null);
+  const [drawerHost, setDrawerHost] = useState<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<Row>();
   const t = translate(prefs.lang);
   function change(f: Fields) {
@@ -462,39 +475,43 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
           </div>
         </main>
       </div>
-      {edit && (
-        <Editor
-          owner={owner}
-          spec={edit}
-          state={state}
-          commit={commit}
-          close={() => setEdit(undefined)}
-          remove={setDeleting}
-          created={created}
-        />
-      )}
-      {exchange && (
-        <Exchange
-          pending={() => writer.pending}
-          mode={exchange}
-          state={state}
-          commit={commit}
-          close={() => setExchange("")}
-          print={() => {
-            setExchange("");
-            nav("board");
-            setTimeout(() => window.print(), 150);
-          }}
-        />
-      )}
+      <DrawerHost.Provider value={setDrawerHost}>
+        {edit && (
+          <Editor
+            owner={owner}
+            spec={edit}
+            state={state}
+            commit={commit}
+            close={() => setEdit(undefined)}
+            remove={setDeleting}
+            created={created}
+          />
+        )}
+        {exchange && (
+          <Exchange
+            pending={() => writer.pending}
+            mode={exchange}
+            state={state}
+            commit={commit}
+            close={() => setExchange("")}
+            print={() => {
+              setExchange("");
+              nav("board");
+              setTimeout(() => window.print(), 150);
+            }}
+          />
+        )}
+      </DrawerHost.Provider>
       {deleting && (
-        <DeleteConfirmation
-          deleting={deleting}
-          rows={state.rows}
-          commit={commit}
-          close={() => setDeleting(undefined)}
-          onDeleted={() => setEdit(undefined)}
-        />
+        <AlertHost.Provider value={setAlertHost}>
+          <DeleteConfirmation
+            deleting={deleting}
+            rows={state.rows}
+            commit={commit}
+            close={() => setDeleting(undefined)}
+            onDeleted={() => setEdit(undefined)}
+          />
+        </AlertHost.Provider>
       )}
       {!!error &&
         createPortal(
@@ -519,7 +536,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
               <Button label="Close" click={() => setError(0)} />
             )}
           </div>,
-          alertHost ?? document.body,
+          alertHost ?? drawerHost ?? document.body,
         )}
     </I18n.Provider>
   );

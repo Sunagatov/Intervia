@@ -1576,6 +1576,12 @@ dialog {
   align-items: center;
   flex-wrap: wrap;
 }
+.drawer .failure,
+dialog .failure {
+  position: static;
+  max-width: 100%;
+  margin: 8px;
+}
 dialog::backdrop {
   background: #17192c60;
 }

@@ -13,20 +13,9 @@ export const AlertHost = createContext<
   (host: HTMLDialogElement | null) => void
 >(() => {});
 
-export function LibraryDialog({
-  title,
-  close,
-  children,
-  busy = false,
-}: {
-  title: string;
-  close: () => void;
-  children: ReactNode;
-  busy?: boolean;
-}) {
+export function useModal() {
   const register = useContext(AlertHost);
-  const ref = useRef<HTMLDialogElement>(null),
-    t = useT();
+  const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -39,6 +28,22 @@ export function LibraryDialog({
       dialog.close();
     };
   }, [register]);
+  return ref;
+}
+
+export function LibraryDialog({
+  title,
+  close,
+  children,
+  busy = false,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  busy?: boolean;
+}) {
+  const t = useT();
+  const ref = useModal();
   return (
     <dialog
       ref={ref}
