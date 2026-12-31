@@ -28,6 +28,21 @@ async function idle(p: Page) {
   await p.waitForTimeout(500);
   await p.waitForLoadState("networkidle");
 }
+async function chooseLayout(p: Page, layout: "Classic" | "Split view") {
+  const target = p.locator(layout === "Classic" ? ".board" : ".split-board");
+  if (await target.isVisible()) return;
+  if (await p.locator("#burger").isVisible())
+    await p.locator("#burger").click();
+  await p.getByRole("button", { name: "Settings", exact: true }).click();
+  await p
+    .getByRole("group", { name: "Interview layout" })
+    .getByRole("button", { name: layout })
+    .click();
+  await p.locator(".top .brand").click();
+  await expect(target).toBeVisible();
+  await idle(p);
+}
+
 async function add(p: Page, name: string) {
   await p.locator("#search").fill("");
   await p.locator(".add-company").click();
@@ -64,10 +79,122 @@ test("authentication, CSRF and logout", async ({ page: p }) => {
   await expect(p.locator("[name=password]")).toBeVisible();
   expect((await p.request.get("/api/board")).status()).toBe(401);
 });
+test("split view defaults for existing headers and keeps repeated applications distinct", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const { csrf } = await (await p.request.get("/api/session")).json();
+  const { revision } = await (await p.request.get("/api/board")).json();
+  const company = crypto.randomUUID(),
+    other = crypto.randomUUID();
+  const roles = [crypto.randomUUID(), crypto.randomUUID()];
+  const name = "Studio " + unique();
+  const seeded = await p.request.post("/api/board", {
+    headers: { "X-CSRF-TOKEN": csrf },
+    data: {
+      revision,
+      request: crypto.randomUUID(),
+      commands: [
+        {
+          action: "create",
+          kind: "company",
+          id: company,
+          fields: { name, status: "Active" },
+        },
+        {
+          action: "create",
+          kind: "company",
+          id: other,
+          fields: { name: name + " East", status: "Active" },
+        },
+        ...roles.map((id) => ({
+          action: "create",
+          kind: "application",
+          parent: company,
+          id,
+          fields: { name: "Engineer", status: "Applied" },
+        })),
+        ...Array.from({ length: 22 }, (_, i) => ({
+          action: "create",
+          kind: "stage",
+          id: crypto.randomUUID(),
+          parent: roles[i === 21 ? 1 : 0],
+          fields: { name: "Panel " + i, status: "Completed", result: "Passed" },
+        })),
+      ],
+    },
+  });
+  expect(seeded.status()).toBe(200);
+  const fresh = await (await p.request.get("/api/board")).json();
+  const legacy = await p.request.post("/api/board", {
+    headers: { "X-CSRF-TOKEN": csrf },
+    data: {
+      revision: fresh.revision,
+      request: crypto.randomUUID(),
+      commands: [{ action: "prefs", fields: { headers: "grouped" } }],
+    },
+  });
+  expect(legacy.status()).toBe(200);
+  await p.reload();
+  await expect(p.locator(".split-board")).toBeVisible();
+  const search = p.locator("#search");
+  await search.fill(name);
+  const choices = p.locator(".company-choice");
+  await expect(choices).toHaveCount(2);
+  await choices.first().press("Enter");
+  await expect(p.locator(".selected-heading .company-name")).toBeFocused();
+  await expect(p.locator(".row.application")).toHaveCount(2);
+  await expect(p.locator(".row.stage")).toHaveCount(21);
+  await expect(p.locator(".progress")).toHaveText(["21/21", "1/1"]);
+  await p.locator(".row.stage").nth(13).scrollIntoViewIfNeeded();
+  const heads = p.locator(".split-apps .split-head");
+  await expect(heads.first()).toBeInViewport({ ratio: 1 });
+  await expect(heads.last()).toBeInViewport({ ratio: 1 });
+  expect((await heads.last().boundingBox())!.y).toBeGreaterThan(
+    (await heads.first().boundingBox())!.y,
+  );
+  await p.locator(".application .toggle").first().click();
+  await p.locator(".application .toggle").last().click();
+  await expect(p.locator(".row.stage")).toHaveCount(1);
+  await expect(p.locator(".row.stage")).toContainText("Panel 21");
+  await choices.last().click();
+  await expect(p.locator(".row.stage")).toHaveCount(0);
+  await expect(p.getByText("No applications yet")).toBeVisible();
+  await p.getByRole("button", { name: "Add application", exact: true }).click();
+  await p.locator("#f-name").fill("Designer");
+  await p.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(p.locator(".row.application")).toHaveCount(1);
+  await p.locator(".application .toggle").click();
+  await p.getByRole("button", { name: "Add stage", exact: true }).click();
+  await p.locator("#f-name").fill("Design review");
+  await p.locator("#f-status").selectOption("Completed");
+  await p.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(p.locator(".row.stage")).toContainText("Design review");
+  await search.fill("Panel 21");
+  await expect(choices).toHaveCount(1);
+  await expect(p.locator(".row.stage")).toHaveCount(1);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await choices.first().click();
+  await expect(p.locator(".row.stage")).toBeVisible();
+  await p.getByRole("button", { name: "Back to companies" }).click();
+  await expect(choices.first()).toBeFocused();
+  await search.fill("");
+  await chooseLayout(p, "Classic");
+  await p.reload();
+  await expect(
+    p.getByRole("button", { name: "Grouped", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await p.getByRole("button", { name: "Smart", exact: true }).click();
+  await chooseLayout(p, "Split view");
+  await p.reload();
+  await expect(p.locator(".split-board")).toBeVisible();
+});
+
 test("hierarchy, keyboard, save on close, duplicate, drag, filters, deletion counts", async ({
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const name = "Example " + unique();
   await add(p, name);
   const company = p.locator(".row.company").filter({ hasText: name });
@@ -182,6 +309,7 @@ test("debounce, recover lost response, invalid input and competing session", asy
   browser,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const name = "Retry " + unique();
   await add(p, name);
   const row = p.locator(".company").filter({ hasText: name });
@@ -267,6 +395,7 @@ test("touch navigation, persistent dark theme and Russian", async ({
     baseURL: "http://127.0.0.1:18084",
   });
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   await p.locator("#burger").tap();
   if (
     !(await p.locator("body").evaluate((el) => el.classList.contains("dark")))
@@ -308,6 +437,7 @@ test("private company profiles preserve aliases, use local logos and fall back s
   const path = "/api/logos/" + key;
   expect((await p.request.get(path)).status()).toBe(401);
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   expect((await p.request.get(path)).status()).toBe(404);
   const name = "Company " + unique();
   await add(p, name);
@@ -395,6 +525,7 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const company = "Studio " + unique(),
     contact = "Rey " + unique(),
     job = "Engineer " + unique();
@@ -587,6 +718,7 @@ test("closing twice during autosave sends one patch and preserves unrelated data
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const name = "Patch " + unique();
   await add(p, name);
   const company = p.locator(".row.company").filter({ hasText: name });
@@ -658,6 +790,7 @@ test("moving in filtered results skips unrelated companies and respects name sor
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const group = "Shown " + unique();
   const names = [group + " A", "Filtered out " + unique(), group + " B"];
   for (const name of names) await add(p, name);
@@ -788,6 +921,7 @@ test("a successful sign-out clears private rows across tabs", async ({
   page: p,
 }) => {
   await signIn(p);
+  await chooseLayout(p, "Classic");
   const marker = "Synthetic " + unique();
   await add(p, marker);
   const other = await p.context().newPage();
@@ -903,6 +1037,7 @@ test("keyboard retry stays inside the editor and deletion waits for acknowledgem
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const name = "Waiting " + unique();
   await add(p, name);
   const company = p.locator(".row.company").filter({ hasText: name });
@@ -1033,6 +1168,7 @@ test("board headings follow the active group and the chosen view survives reload
   page: p,
 }) => {
   await openWorkspace(p);
+  await chooseLayout(p, "Classic");
   const company = crypto.randomUUID();
   const role = crypto.randomUUID();
   const name = "Test studio " + unique();

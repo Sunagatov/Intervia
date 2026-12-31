@@ -14,8 +14,11 @@ import {
   progress,
   headerGroups,
 } from "./BoardHeaders";
+import { SplitBoard } from "./SplitBoard";
+import { UserRound, Video } from "lucide-react";
 import { Icon, Button, Badge, Logo, useT } from "./ui";
 import {
+  tree,
   tabs,
   filterKeys,
   moveVisible,
@@ -120,6 +123,15 @@ function Popup({ menu, close }: { menu: Menu; close: () => void }) {
     </div>
   );
 }
+function StageIcon({ name, split }: { name: string; split: boolean }) {
+  if (/coding|technical|assessment/i.test(name)) return <Icon name="code" />;
+  if (/design/i.test(name)) return <Icon name="layers" />;
+  if (/offer/i.test(name)) return <Icon name="brief" />;
+  if (split && /recruiter/i.test(name)) return <UserRound />;
+  if (split && /prep call|mock interview/i.test(name)) return <Video />;
+  return <Icon name="chat" />;
+}
+
 export function Board({
   state,
   p,
@@ -147,24 +159,42 @@ export function Board({
     () => view(state, p, now),
     [state, p, now],
   );
-  const open = new Set((p.expanded || "").split(",").filter(Boolean));
-  const toggle = (id: string) => {
-    if (open.has(id)) open.delete(id);
-    else open.add(id);
-    change({ expanded: [...open].join(",") });
-  };
+  const split = p.layout !== "classic";
+  const [selection, setSelection] = useState<{
+    id?: string;
+    expanded?: Set<string>;
+  }>({});
+  const matches = useMemo(
+    () => (split ? tree(visible).get : get),
+    [visible, split, get],
+  );
+  const companies = split ? matches("company") : [];
+  const selected = companies.find((row) => row.id === selection.id);
+  const company = selected ?? companies[0];
+  const applications = company ? matches(company.id) : [];
+  const available = split
+    ? applications.map((r) => r.id)
+    : visible.filter((r) => r.kind !== "stage").map((r) => r.id);
+  const first = applications.find((row) => matches(row.id).length);
+  const savedOpen = selected ? selection.expanded : undefined;
+  const open = split
+    ? (savedOpen ?? new Set(first ? [first.id] : []))
+    : new Set((p.expanded || "").split(",").filter(Boolean));
+  function expand(ids: string[], show: boolean) {
+    const next = new Set(open);
+    ids.forEach((id) => (show ? next.add(id) : next.delete(id)));
+    if (split) setSelection({ id: company?.id, expanded: next });
+    else change({ expanded: [...next].join(",") });
+  }
+  const toggle = (id: string) => expand([id], !open.has(id));
   const editRow = (r: Row) =>
     edit({ kind: r.kind, row: r, parent: byId.get(r.parent || "") });
-  const available = visible.filter((r) => r.kind !== "stage").map((r) => r.id);
   const collapse = available.some((id) => open.has(id));
   const viewMenu: Action[] = [
     [
       collapse ? "Collapse all" : "Expand all",
       "expand",
-      () => {
-        available.forEach((id) => (collapse ? open.delete(id) : open.add(id)));
-        change({ expanded: [...open].join(",") });
-      },
+      () => expand(available, !collapse),
     ],
     [
       p.hidden ? "Hide hidden" : "Show hidden",
@@ -183,6 +213,11 @@ export function Board({
     ],
   ];
   function filter(key: string, value: string) {
+    if (split) {
+      setSelection({});
+      change({ [key]: value });
+      return;
+    }
     const next = { ...p, [key]: value };
     const expanded = view(state, next, now)
       .visible.filter((r) => r.kind !== "stage")
@@ -242,6 +277,13 @@ export function Board({
     );
     if (order) void commit([{ action: "order", id: row.id, order }]);
   }
+  function addStage(parent: Row) {
+    edit({
+      kind: "stage",
+      parent,
+      onCreated: split ? () => expand([parent.id], true) : undefined,
+    });
+  }
   function context(
     e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
     r: Row,
@@ -265,7 +307,15 @@ export function Board({
         [
           "Add application",
           "plus",
-          () => edit({ kind: "application", parent: r }),
+          () =>
+            edit({
+              kind: "application",
+              parent: r,
+              onCreated:
+                split && company?.id !== r.id
+                  ? () => setSelection({ id: r.id })
+                  : undefined,
+            }),
         ],
         [
           f.pinned === "true" ? "Unpin company" : "Pin company",
@@ -274,11 +324,7 @@ export function Board({
         ],
       );
     if (kind === "application")
-      actions.push([
-        "Add stage",
-        "plus",
-        () => edit({ kind: "stage", parent: r }),
-      ]);
+      actions.push(["Add stage", "plus", () => addStage(r)]);
     if (kind === "stage")
       actions.push([
         "Duplicate stage",
@@ -353,11 +399,13 @@ export function Board({
       ? [t(f.industry || "Other"), p.noDate && applications]
           .filter(Boolean)
           .join(" · ")
-      : stage
-        ? t(f.interviewFormat || "")
-        : [p.noDate && f.location, f.jobId, f.grade, f.department, f.team]
-            .filter(Boolean)
-            .join(" · ");
+      : split
+        ? !stage && f.location
+        : stage
+          ? t(f.interviewFormat || "")
+          : [p.noDate && f.location, f.jobId, f.grade, f.department, f.team]
+              .filter(Boolean)
+              .join(" · ");
     const title = (
       <button
         type="button"
@@ -369,13 +417,6 @@ export function Board({
         {sub && <small>{sub}</small>}
       </button>
     );
-    const ic = /coding|technical|assessment/i.test(f.name)
-      ? "code"
-      : /design/i.test(f.name)
-        ? "layers"
-        : /offer/i.test(f.name)
-          ? "brief"
-          : "chat";
     const completion =
       kind === "application" && children.length ? progress(children) : null;
     const activity = ongoing ? ongoing + " " + t("active") : "";
@@ -393,10 +434,11 @@ export function Board({
       : completion
         ? completion.count + " " + t("stages")
         : activity;
+    const showDate = !p.noDate && (!split || stage);
     const meta = [
-      !stage && !p.noDate && detail,
-      !isCompany && !p.noDate && f.date && date,
-      !p.noDate && schedule,
+      !stage && showDate && detail,
+      !isCompany && showDate && f.date && date,
+      showDate && schedule,
       !p.noResult && outcome,
     ]
       .filter(Boolean)
@@ -407,7 +449,7 @@ export function Board({
         key={id}
         className={"row " + kind + (f.hidden === "true" ? " hiddenrow" : "")}
         role="treeitem"
-        aria-level={isCompany ? 1 : stage ? 3 : 2}
+        aria-level={split ? (stage ? 2 : 1) : isCompany ? 1 : stage ? 3 : 2}
         tabIndex={0}
         data-record-id={id}
         data-tone={stage ? undefined : tone(f.status)}
@@ -461,11 +503,17 @@ export function Board({
             </>
           ) : (
             <div className="indent">
-              <i className="tree" />
+              {!split && <i className="tree" />}
               {!stage && toggleBtn}
-              <span className="stageicon">
-                <Icon name={stage ? ic : "brief"} />
-              </span>
+              {(!split || stage) && (
+                <span className="stageicon">
+                  {stage ? (
+                    <StageIcon name={f.name} split={split} />
+                  ) : (
+                    <Icon name="brief" />
+                  )}
+                </span>
+              )}
               {title}
             </div>
           )}
@@ -473,10 +521,12 @@ export function Board({
         <div className="cell-status">
           <Badge status={f.status} />
         </div>
-        <div className={"date cell-date" + (p.noDate ? " col-hidden" : "")}>
-          {detail || "—"}
-          {secondLine && <span className="date-clock">{secondLine}</span>}
-        </div>
+        {showDate && (
+          <div className="date cell-date">
+            {detail || "—"}
+            {secondLine && <span className="date-clock">{secondLine}</span>}
+          </div>
+        )}
         <div
           className={"muted cell-result" + (p.noResult ? " col-hidden" : "")}
         >
@@ -511,192 +561,242 @@ export function Board({
   ]
     .filter(Boolean)
     .join(" ");
-  const rows = visible.filter(
-    (r) =>
-      !r.parent ||
-      (open.has(r.parent) &&
-        (r.kind !== "stage" || open.has(byId.get(r.parent)!.parent!))),
+  const rows = split
+    ? []
+    : visible.filter(
+        (r) =>
+          !r.parent ||
+          (open.has(r.parent) &&
+            (r.kind !== "stage" || open.has(byId.get(r.parent)!.parent!))),
+      );
+  const quickFilters = (
+    <div className="tabs">
+      {tabs.map((l, i) => (
+        <button
+          type="button"
+          key={l}
+          aria-pressed={(p.quick || "All") === l}
+          title={t(
+            l === "Upcoming interviews" ? "Upcoming stages" : "Applications",
+          )}
+          className={"tab " + ((p.quick || "All") === l ? "active" : "")}
+          onClick={() => filter("quick", l)}
+        >
+          {t(l)} <span className="pillcount">{counts[i]}</span>
+        </button>
+      ))}
+    </div>
   );
-  return (
-    <section className="board">
-      <div className="tabs">
-        {tabs.map((l, i) => (
-          <button
-            type="button"
-            key={l}
-            aria-pressed={(p.quick || "All") === l}
-            title={t(
-              l === "Upcoming interviews" ? "Upcoming stages" : "Applications",
-            )}
-            className={"tab " + ((p.quick || "All") === l ? "active" : "")}
-            onClick={() => filter("quick", l)}
-          >
-            {t(l)} <span className="pillcount">{counts[i]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="toolbar">
-        <div className="search">
-          <Icon name="search" />
-          <input
-            id="search"
-            placeholder={t("Search companies, roles, stages…")}
-            aria-label={t("Search records")}
-            value={p.query || ""}
-            onChange={(e) => filter("query", e.target.value)}
-          />
-        </div>
-        <Button
-          label="Filters"
-          icon="filter"
-          click={() => change({ filters: p.filters ? "" : "1" })}
-        />
-        <div className="right">
-          <HeaderSwitch grouped={grouped} change={change} />
-          <button
-            type="button"
-            className="btn compact add-company"
-            aria-label={t("New company")}
-            title={t("New company")}
-            onClick={() => edit({ kind: "company" })}
-          >
-            <Icon name="plus" />
-          </button>
-          <button
-            type="button"
-            className="btn compact"
-            aria-label={t("View options")}
-            title={t("View options")}
-            onClick={(e) =>
-              setMenu({
-                target: e.currentTarget,
-                actions: viewMenu,
-                keyboard: !e.detail,
-              })
-            }
-          >
-            <Icon name="more" />
-          </button>
-        </div>
-      </div>
-      {p.filters && (
-        <div className="filters" id="filters">
-          {select("Company", "company", vals("company", "name"))}
-          {select("Position", "position", vals("application", "name"))}
-          {select("Status", "status", [
-            ...companyStatuses,
-            ...appStatuses,
-            ...stageStatuses,
-            ...(state.vocab.statuses || []),
-          ])}
-          {select("Industry", "industry", [
-            ...industries,
-            ...vals("company", "industry"),
-          ])}
-          {select("Priority", "priority", priorities)}
-          {select(
-            "Year",
-            "year",
-            unique(state.rows.map((r) => r.fields.date?.slice(0, 4))).sort(
-              (a, b) => a.localeCompare(b),
-            ),
-          )}
-          {select("Stage type", "stage", [...types, ...vals("stage", "name")])}
-          {select("Interview format", "interviewFormat", interviewFormats)}
-          {select("Location", "location", vals("application", "location"))}
-          {select("Application source", "source", sources)}
-          {select(
-            "Referral person",
-            "referralPerson",
-            vals("application", "referralPerson"),
-          )}
-          {select(
-            "Department",
-            "department",
-            vals("application", "department"),
-          )}
-          {select("Team", "team", vals("application", "team"))}
-          {select("Grade", "grade", vals("application", "grade"))}
-          <label>
-            {t("Sort")}
-            <select
-              value={p.sort || "manual"}
-              onChange={(e) => change({ sort: e.target.value })}
-            >
-              <option value="manual">{t("Manual order")}</option>
-              <option value="name">{t("Company name")}</option>
-            </select>
-          </label>
-          {["from", "to", "salary"].map((k, i) => (
-            <label key={k}>
-              {t(["From", "To", "Min salary"][i])}
-              <input
-                type={i === 2 ? "number" : "date"}
-                min={i === 2 ? 0 : undefined}
-                placeholder={i === 2 ? "GBP" : undefined}
-                style={i === 2 ? { width: 100 } : undefined}
-                value={p[k] || ""}
-                onChange={(e) => filter(k, e.target.value)}
-              />
-            </label>
-          ))}
-          {p.salary && (
-            <label>
-              {t("Currency")}
-              <select
-                value={p.currency || "GBP"}
-                onChange={(e) => filter("currency", e.target.value)}
-              >
-                {unique(["GBP", ...vals("application", "currency")]).map(
-                  (s) => (
-                    <option key={s}>{s}</option>
-                  ),
-                )}
-              </select>
-            </label>
-          )}
-          <Button
-            label="Reset"
-            icon="x"
-            click={() =>
-              change(Object.fromEntries(filterKeys.map((k) => [k, ""])))
-            }
-          />
-        </div>
-      )}
-      <div
-        className="table"
-        data-headers={grouped ? "grouped" : "smart"}
-        style={{ "--cols": cols } as React.CSSProperties}
+  const search = (
+    <div className="search">
+      <Icon name="search" />
+      <input
+        id="search"
+        placeholder={
+          split
+            ? t("Search companies") + "…"
+            : t("Search companies, roles, stages…")
+        }
+        aria-label={t("Search records")}
+        value={p.query || ""}
+        onChange={(e) => filter("query", e.target.value)}
+      />
+    </div>
+  );
+  const tools = (
+    <>
+      <button
+        type="button"
+        className="btn compact add-company"
+        aria-label={t("New company")}
+        title={t("New company")}
+        onClick={() =>
+          edit({
+            kind: "company",
+            onCreated: split ? (id) => setSelection({ id }) : undefined,
+          })
+        }
       >
-        <div id="rows" role="tree" tabIndex={-1} aria-label={t("Interviews")}>
-          {rows.length ? (
-            headerGroups(rows).map((group) => (
-              <div
-                key={group[0].id}
-                className="board-section"
-                role="presentation"
-              >
-                <BoardHeader
-                  first={group[0]}
-                  byId={byId}
-                  childrenOf={childrenOf}
-                  prefs={p}
-                />
-                {group.map(renderRow)}
-              </div>
-            ))
-          ) : (
-            <div className="empty">
-              {t(
-                state.rows.some((r) => r.kind === "company")
-                  ? "No matching records. Try clearing the filters."
-                  : "Use + to add your first company.",
-              )}
+        <Icon name="plus" />
+      </button>
+      <button
+        type="button"
+        className="btn compact"
+        aria-label={t("View options")}
+        title={t("View options")}
+        onClick={(e) =>
+          setMenu({
+            target: e.currentTarget,
+            actions: viewMenu,
+            keyboard: !e.detail,
+          })
+        }
+      >
+        <Icon name="more" />
+      </button>
+    </>
+  );
+  const filters = p.filters && (
+    <div className="filters" id="filters">
+      {select("Company", "company", vals("company", "name"))}
+      {select("Position", "position", vals("application", "name"))}
+      {select("Status", "status", [
+        ...companyStatuses,
+        ...appStatuses,
+        ...stageStatuses,
+        ...(state.vocab.statuses || []),
+      ])}
+      {select("Industry", "industry", [
+        ...industries,
+        ...vals("company", "industry"),
+      ])}
+      {select("Priority", "priority", priorities)}
+      {select(
+        "Year",
+        "year",
+        unique(state.rows.map((r) => r.fields.date?.slice(0, 4))).sort((a, b) =>
+          a.localeCompare(b),
+        ),
+      )}
+      {select("Stage type", "stage", [...types, ...vals("stage", "name")])}
+      {select("Interview format", "interviewFormat", interviewFormats)}
+      {select("Location", "location", vals("application", "location"))}
+      {select("Application source", "source", sources)}
+      {select(
+        "Referral person",
+        "referralPerson",
+        vals("application", "referralPerson"),
+      )}
+      {select("Department", "department", vals("application", "department"))}
+      {select("Team", "team", vals("application", "team"))}
+      {select("Grade", "grade", vals("application", "grade"))}
+      <label>
+        {t("Sort")}
+        <select
+          value={p.sort || "manual"}
+          onChange={(e) => change({ sort: e.target.value })}
+        >
+          <option value="manual">{t("Manual order")}</option>
+          <option value="name">{t("Company name")}</option>
+        </select>
+      </label>
+      {["from", "to", "salary"].map((k, i) => (
+        <label key={k}>
+          {t(["From", "To", "Min salary"][i])}
+          <input
+            type={i === 2 ? "number" : "date"}
+            min={i === 2 ? 0 : undefined}
+            placeholder={i === 2 ? "GBP" : undefined}
+            style={i === 2 ? { width: 100 } : undefined}
+            value={p[k] || ""}
+            onChange={(e) => filter(k, e.target.value)}
+          />
+        </label>
+      ))}
+      {p.salary && (
+        <label>
+          {t("Currency")}
+          <select
+            value={p.currency || "GBP"}
+            onChange={(e) => filter("currency", e.target.value)}
+          >
+            {unique(["GBP", ...vals("application", "currency")]).map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <Button
+        label="Reset"
+        icon="x"
+        click={() => {
+          setSelection({});
+          change(Object.fromEntries(filterKeys.map((k) => [k, ""])));
+        }}
+      />
+    </div>
+  );
+  const empty = (
+    <div className="empty">
+      {t(
+        state.rows.some((r) => r.kind === "company")
+          ? "No matching records. Try clearing the filters."
+          : "Use + to add your first company.",
+      )}
+    </div>
+  );
+  const toggleFilters = () => change({ filters: p.filters ? "" : "1" });
+  return (
+    <section className={split ? "split-board" : "board"}>
+      {split ? (
+        <>
+          {p.filters && (
+            <div className="split-filters">
+              {quickFilters}
+              {filters}
             </div>
           )}
-        </div>
-      </div>
+          <SplitBoard
+            selected={selected}
+            select={(id) => setSelection({ id })}
+            prefs={p}
+            matches={matches}
+            childrenOf={childrenOf}
+            context={context}
+            edit={edit}
+            addStage={addStage}
+            open={open}
+            renderRow={renderRow}
+            search={search}
+            tools={tools}
+            empty={empty}
+            toggleFilters={toggleFilters}
+          />
+        </>
+      ) : (
+        <>
+          {quickFilters}
+          <div className="toolbar">
+            {search}
+            <Button label="Filters" icon="filter" click={toggleFilters} />
+            <div className="right">
+              <HeaderSwitch grouped={grouped} change={change} />
+              {tools}
+            </div>
+          </div>
+          {filters}
+          <div
+            className="table"
+            data-headers={grouped ? "grouped" : "smart"}
+            style={{ "--cols": cols } as React.CSSProperties}
+          >
+            <div
+              id="rows"
+              role="tree"
+              tabIndex={-1}
+              aria-label={t("Interviews")}
+            >
+              {rows.length
+                ? headerGroups(rows).map((group) => (
+                    <div
+                      key={group[0].id}
+                      className="board-section"
+                      role="presentation"
+                    >
+                      <BoardHeader
+                        first={group[0]}
+                        byId={byId}
+                        childrenOf={childrenOf}
+                        prefs={p}
+                      />
+                      {group.map(renderRow)}
+                    </div>
+                  ))
+                : empty}
+            </div>
+          </div>
+        </>
+      )}
       {menu && (
         <Popup
           menu={menu}

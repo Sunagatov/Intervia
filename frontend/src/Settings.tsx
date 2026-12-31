@@ -4,6 +4,7 @@ import {
   Trash2,
   ShieldCheck,
   Sun,
+  Columns2,
   Globe,
   Clock,
   ChevronRight,
@@ -233,6 +234,30 @@ export function Settings({
                   {t(mode)}
                 </button>
               ))}
+            </div>
+          </div>
+          <div className="setting appearance">
+            <span className="seticon lavender">
+              <Columns2 />
+            </span>
+            <span>{t("Interview layout")}</span>
+            <div
+              className="modes"
+              role="group"
+              aria-label={t("Interview layout")}
+            >
+              <button
+                aria-pressed={prefs.layout !== "classic"}
+                onClick={() => change({ layout: "split" })}
+              >
+                {t("Split view")}
+              </button>
+              <button
+                aria-pressed={prefs.layout === "classic"}
+                onClick={() => change({ layout: "classic" })}
+              >
+                {t("Classic")}
+              </button>
             </div>
           </div>
           <label className="setting">
