@@ -113,33 +113,18 @@ svg {
 .shell {
   --header-height: 65px;
   --content-y: 24px;
-  --workspace-height: calc(
-    100dvh - var(--header-height) - var(--footer-height)
-  );
+  --workspace-height: calc(100dvh - var(--header-height));
   min-height: 100dvh;
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(var(--workspace-height), auto) auto;
 }
-/* Keep the rail continuous on long pages without covering the footer. */
-.shell::before,
 .side {
   grid-area: 2 / 1;
   background: var(--panel);
   border-right: 1px solid var(--line);
-}
-@media screen and (min-width: 901px) {
-  .shell::before {
-    content: "";
-  }
-}
-.side {
-  position: sticky;
-  top: var(--header-height);
-  max-height: var(--workspace-height);
   display: flex;
   flex-direction: column;
-  z-index: 4;
   padding: 24px 16px 17px;
 }
 .brand {
@@ -1214,8 +1199,21 @@ h1 {
 .row-actions {
   overflow: visible !important;
 }
-.side {
-  overflow-y: auto;
+/* Keep focused pane controls clear of the sticky app bar. */
+:is(.company-tools, .company-search, .selected-heading, .pageheading, .query)
+  :is(input, button) {
+  scroll-margin-top: calc(var(--header-height) + 14px);
+}
+/* On short screens the navigation and theme button need to scroll together. */
+@media (min-width: 901px) and (min-height: 440px) {
+  .side .nav {
+    position: sticky;
+    top: calc(var(--header-height) + 24px);
+  }
+  .side .theme-toggle {
+    position: sticky;
+    bottom: 17px;
+  }
 }
 @media (max-width: 640px) {
   .drawer-footer .btn {
@@ -1371,7 +1369,7 @@ h1 {
   .side {
     position: fixed;
     inset: var(--header-height) auto 0 0;
-    max-height: none;
+    overflow-y: auto;
     padding-top: 20px;
     width: 235px;
     visibility: hidden;
@@ -1558,9 +1556,6 @@ h1 {
   place-items: center;
   min-height: 100dvh;
   padding: 14px;
-}
-.auth:has(.pagecard) {
-  min-height: calc(100dvh - var(--footer-height));
 }
 .auth .pagecard {
   width: min(380px, 100%);

@@ -106,6 +106,7 @@ test("split view defaults for existing headers and keeps repeated applications d
     other = crypto.randomUUID();
   const roles = [crypto.randomUUID(), crypto.randomUUID()];
   const name = "Studio " + unique();
+  const panel = "Panel " + unique();
   await seedBoard(p, {
     headers: { "X-CSRF-TOKEN": csrf },
     data: {
@@ -136,7 +137,11 @@ test("split view defaults for existing headers and keeps repeated applications d
           kind: "stage",
           id: crypto.randomUUID(),
           parent: roles[i === 21 ? 1 : 0],
-          fields: { name: "Panel " + i, status: "Completed", result: "Passed" },
+          fields: {
+            name: panel + " " + i,
+            status: "Completed",
+            result: "Passed",
+          },
         })),
       ],
     },
@@ -164,7 +169,7 @@ test("split view defaults for existing headers and keeps repeated applications d
   await expect(p.locator(".progress")).toHaveText(["21/21", "1/1"]);
   await p.locator(".row.stage").nth(13).scrollIntoViewIfNeeded();
   const footer = p.getByRole("contentinfo");
-  await expect(footer).toBeInViewport({ ratio: 1 });
+  await expect(footer).not.toBeInViewport({ ratio: 0.01 });
   await expect(
     footer.getByRole("link", { name: "Send feedback" }),
   ).toHaveAttribute("href", /^mailto:[^?]+\?subject=Intervia%20feedback$/);
@@ -174,10 +179,23 @@ test("split view defaults for existing headers and keeps repeated applications d
   expect((await heads.last().boundingBox())!.y).toBeGreaterThan(
     (await heads.first().boundingBox())!.y,
   );
+  const applications = p.locator(".split-apps");
+  await applications.evaluate((pane) => (pane.scrollTop = pane.scrollHeight));
+  await applications.hover();
+  await p.mouse.wheel(0, 500);
+  await expect(footer).toBeInViewport({ ratio: 0.99 });
+  await expect(p.locator(".top .brand")).toBeInViewport({ ratio: 1 });
+  const bar = (await p.locator(".top").boundingBox())!;
+  await search.focus();
+  expect((await search.boundingBox())!.y).toBeGreaterThanOrEqual(
+    bar.y + bar.height,
+  );
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await expect(footer).not.toBeInViewport({ ratio: 0.01 });
   await p.locator(".application .toggle").first().click();
   await p.locator(".application .toggle").last().click();
   await expect(p.locator(".row.stage")).toHaveCount(1);
-  await expect(p.locator(".row.stage")).toContainText("Panel 21");
+  await expect(p.locator(".row.stage")).toContainText(panel + " 21");
   await choices.last().click();
   await expect(p.locator(".row.stage")).toHaveCount(0);
   await expect(p.getByText("No applications yet")).toBeVisible();
@@ -191,17 +209,20 @@ test("split view defaults for existing headers and keeps repeated applications d
   await p.locator("#f-status").selectOption("Completed");
   await p.getByRole("button", { name: "Create", exact: true }).click();
   await expect(p.locator(".row.stage")).toContainText("Design review");
-  await search.fill("Panel 21");
+  await search.fill(panel + " 21");
   await expect(choices).toHaveCount(1);
   await expect(p.locator(".row.stage")).toHaveCount(1);
   await p.setViewportSize({ width: 390, height: 844 });
   await choices.first().click();
   await expect(p.locator(".row.stage")).toBeVisible();
+  await expect(footer).not.toBeInViewport({ ratio: 0.01 });
+  await footer.scrollIntoViewIfNeeded();
   await expect(footer).toBeInViewport({ ratio: 1 });
   await p.locator("#burger").click();
   await expect(footer).toHaveJSProperty("inert", true);
   await p.keyboard.press("Escape");
   await expect(footer).toHaveJSProperty("inert", false);
+  await p.evaluate(() => window.scrollTo(0, 0));
   await p.getByRole("button", { name: "Back to companies" }).click();
   await expect(choices.first()).toBeFocused();
   await search.fill("");
@@ -1042,6 +1063,9 @@ test("Public policies work in both languages without opening the tracker", async
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto("/");
   await expect(page.getByText(/Track applications, interviews/)).toBeVisible();
+  await expect(page.getByRole("contentinfo")).not.toBeInViewport({
+    ratio: 0.01,
+  });
   for (const [name, path] of [
     ["Privacy policy", "/privacy.html"],
     ["Terms of use", "/terms.html"],

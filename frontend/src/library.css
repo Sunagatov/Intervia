@@ -155,6 +155,9 @@
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
+}
+.library .options,
+.library .dropdown {
   overscroll-behavior: contain;
 }
 .library .list {
