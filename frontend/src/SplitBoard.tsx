@@ -130,11 +130,11 @@ export function SplitBoard(props: Props) {
   return (
     <div className="split-panes" id="rows" data-detail={!!selected}>
       <section className="company-pane" aria-label={t("Companies")}>
-        <div className="company-tools">
+        <div className="pageheading">
           <h1>{t("Companies")}</h1>
           {tools}
         </div>
-        <div className="company-search">
+        <div className="searchbar company-search">
           {search}
           <button
             type="button"

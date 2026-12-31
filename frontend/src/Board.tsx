@@ -727,7 +727,7 @@ export function Board({
   );
   const toggleFilters = () => change({ filters: p.filters ? "" : "1" });
   return (
-    <section className={split ? "split-board" : "board"}>
+    <section className={split ? "split-board workspace-panel" : "board"}>
       {split ? (
         <>
           {p.filters && (

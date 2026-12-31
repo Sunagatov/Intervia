@@ -12,10 +12,9 @@
   overflow-wrap: anywhere;
 }
 .library h1 {
-  font-size: 20px;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
 .library h2 {
   font-size: 18px;
@@ -55,23 +54,15 @@
 .library .lilac:hover {
   border-color: var(--accent);
 }
-.library .pageheading,
 .library .plusrow,
 .library .quick-actions,
 .library .toolrow,
-.library .searchbar,
 .library footer,
 .library .modalhead,
 .library .addValue {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.library .pageheading {
-  min-height: 62px;
-  padding: 12px 18px;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
 }
 .library .pillcount {
   color: var(--accent);
@@ -89,14 +80,14 @@
 .library .directory {
   display: flex;
   flex-direction: column;
-  height: calc(var(--workspace-height) - 2 * var(--content-y));
+  height: var(--panel-height);
   min-height: 480px;
 }
 .library .split {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(264px, 31%, 394px) minmax(0, 1fr);
+  grid-template-columns: var(--list-width) minmax(0, 1fr);
 }
 .library .directoryList {
   display: flex;
@@ -108,20 +99,6 @@
 }
 .library .searchbar {
   background: var(--panel);
-  padding: 12px;
-}
-.library .query {
-  flex: 1;
-  min-width: 0;
-}
-.library .query input {
-  color: var(--text);
-}
-.library .query input::placeholder {
-  color: var(--muted);
-}
-.library .query:focus-within {
-  box-shadow: 0 0 0 2px var(--accent);
 }
 .library .query button {
   display: grid;
@@ -135,8 +112,8 @@
   position: relative;
 }
 .library button.round {
-  width: 37px;
-  height: 37px;
+  width: var(--control-height);
+  height: var(--control-height);
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
@@ -161,7 +138,9 @@
   overscroll-behavior: contain;
 }
 .library .list {
-  padding: 0 7px 7px;
+  --entry-inset: calc(var(--panel-inset) - 8px);
+  --avatar-size: 34px;
+  padding: 0 8px 8px;
 }
 .library button.entry {
   display: flex;
@@ -169,17 +148,20 @@
   text-align: left;
   position: relative;
   width: 100%;
-  gap: 11px;
-  min-height: 59px;
-  padding: 8px 11px;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px var(--entry-inset);
   border-radius: 8px;
 }
 .library .entry:after,
 .library .setting:after {
   content: "";
   position: absolute;
-  inset: auto 8px 0 56px;
+  inset: auto 8px 0;
   border-bottom: 1px solid var(--line);
+}
+.library .entry:after {
+  left: calc(var(--entry-inset) + var(--avatar-size) + 12px);
 }
 .library .entry[aria-pressed="true"] {
   background: var(--accent-soft);
@@ -226,8 +208,8 @@
 }
 .library .mark,
 .library .face {
-  width: 34px;
-  height: 34px;
+  width: var(--avatar-size, 34px);
+  height: var(--avatar-size, 34px);
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -284,7 +266,6 @@
   isolation: isolate;
   min-width: 0;
   min-height: 0;
-  --pad: clamp(20px, 2vw, 32px);
 }
 .library .vista {
   position: absolute;
@@ -300,7 +281,7 @@
 }
 .library .toolrow {
   position: absolute;
-  right: var(--pad);
+  right: var(--page-gutter);
   top: 20px;
 }
 .library .bio {
@@ -308,7 +289,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 3px 18px;
-  padding: 24px var(--pad) 20px;
+  padding: 24px var(--page-gutter) 20px;
 }
 .library .bio > .face,
 .library .bio > .mark {
@@ -348,7 +329,7 @@
   padding: 6px 11px;
 }
 .library .profilebody {
-  padding: 4px var(--pad) 24px;
+  padding: 4px var(--page-gutter) 24px;
   overflow-wrap: anywhere;
 }
 .library .profilebody h3 {
@@ -433,14 +414,14 @@
 .library .settings-section {
   display: grid;
   grid-template-columns: clamp(150px, 24%, 264px) minmax(0, 1fr);
-  padding: 12px 20px;
+  padding: 12px var(--panel-inset);
   align-items: start;
 }
 .library .settings-section + .settings-section {
   border-top: 1px solid var(--line);
 }
 .library .settings-section h2 {
-  padding: 15px 0;
+  padding: 16px 0;
 }
 .library .setting,
 .library button.setting {
@@ -451,12 +432,11 @@
   width: 100%;
   min-height: 50px;
   gap: 12px;
-  padding: 6px 10px;
+  padding: 6px 8px;
   font-size: 13px;
 }
 .library .setting:after {
-  left: 50px;
-  right: 10px;
+  left: 48px;
 }
 .library .setting > span:nth-child(2) {
   font-weight: 550;
@@ -690,10 +670,12 @@
   }
 }
 
-@media (max-width: 1050px) {
-  .library .profile {
-    --pad: 16px;
+@media (max-width: 1199px) {
+  .library .split {
+    --list-width: clamp(264px, 31%, 320px);
   }
+}
+@media (max-width: 1050px) {
   .library .bio {
     column-gap: 12px;
   }
@@ -712,9 +694,6 @@
   .library .job .state {
     width: 102px;
   }
-  .library .settings-section {
-    padding-inline: 14px;
-  }
 }
 @media (max-width: 760px) {
   .library .directory {
@@ -729,17 +708,11 @@
   .library .directoryList {
     border: 0;
   }
-  .library .pageheading {
-    padding: 10px 12px;
-    min-height: 62px;
-  }
   .library .pageheading h1 {
     gap: 6px;
   }
-  .library button.round,
   .library .pageheading .primary {
-    width: 44px;
-    height: 44px;
+    width: var(--control-height);
   }
   .library .btn,
   .library .decision .btn,
@@ -759,17 +732,14 @@
     padding: 8px;
   }
   .library .list {
+    --avatar-size: 40px;
     overflow: visible;
   }
   .library .searchbar {
     position: sticky;
     top: var(--header-height);
     z-index: 2;
-    padding: 10px;
     border-radius: 12px 12px 0 0;
-  }
-  .library .query {
-    height: 44px;
   }
   .library .query input,
   .library dialog input[type="text"],
@@ -780,11 +750,13 @@
     width: 40px;
   }
   .library .entry {
-    scroll-margin-top: calc(var(--header-height) + 65px);
+    scroll-margin-top: calc(
+      var(--header-height) + var(--control-height) + 24px
+    );
   }
   .library button.entry {
-    padding: 10px;
-    min-height: 65px;
+    padding-block: 12px;
+    min-height: 64px;
   }
   .library .entry > svg {
     display: block;
@@ -803,12 +775,7 @@
   }
   .library .face,
   .library .mark {
-    width: 40px;
-    height: 40px;
     font-size: 15px;
-  }
-  .library .entry:after {
-    left: 61px;
   }
   .library .directory:not(.opened) .profile,
   .library .opened .directoryList,
@@ -899,17 +866,17 @@
     display: block;
   }
   .library .settings-section h2 {
-    padding: 6px 2px 8px;
+    padding: 8px 0;
   }
   .library .setting,
   .library button.setting {
-    padding-inline: 2px;
+    padding-inline: 0;
     min-height: 54px;
     font-size: 14px;
   }
   .library .setting:after {
-    left: 42px;
-    right: 2px;
+    left: 40px;
+    right: 0;
   }
   .library .modes button {
     height: 42px;
@@ -943,9 +910,6 @@
   }
 }
 @media (max-width: 390px) {
-  .library .pageheading h1 {
-    font-size: 18px;
-  }
   .library .pageheading .pillcount {
     font-size: 11px;
     padding-inline: 5px;
@@ -956,7 +920,6 @@
   .library .setting,
   .library button.setting {
     font-size: 13px;
-    gap: 9px;
   }
   .library .zone {
     font-size: 12px;
@@ -968,9 +931,6 @@
 @media (max-width: 359px) {
   .library .pageheading .pillcount {
     display: none;
-  }
-  .library .profile {
-    --pad: 12px;
   }
   .library .profilebody .line {
     font-size: 13px;

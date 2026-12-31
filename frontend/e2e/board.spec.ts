@@ -167,13 +167,16 @@ test("split view defaults for existing headers and keeps repeated applications d
   await expect(p.locator(".row.application")).toHaveCount(2);
   await expect(p.locator(".row.stage")).toHaveCount(21);
   await expect(p.locator(".progress")).toHaveText(["21/21", "1/1"]);
+  const heads = p.locator(".split-apps .split-head");
+  expect((await heads.first().boundingBox())!.y).toBe(
+    (await p.locator(".company-list .split-head").boundingBox())!.y,
+  );
   await p.locator(".row.stage").nth(13).scrollIntoViewIfNeeded();
   const footer = p.getByRole("contentinfo");
   await expect(footer).not.toBeInViewport({ ratio: 0.01 });
   await expect(
     footer.getByRole("link", { name: "Send feedback" }),
   ).toHaveAttribute("href", /^mailto:[^?]+\?subject=Intervia%20feedback$/);
-  const heads = p.locator(".split-apps .split-head");
   await expect(heads.first()).toBeInViewport({ ratio: 1 });
   await expect(heads.last()).toBeInViewport({ ratio: 1 });
   expect((await heads.last().boundingBox())!.y).toBeGreaterThan(
@@ -226,7 +229,10 @@ test("split view defaults for existing headers and keeps repeated applications d
   await p.getByRole("button", { name: "Back to companies" }).click();
   await expect(choices.first()).toBeFocused();
   await search.fill("");
+  const searchBox = p.locator(".search");
+  const { x, y, height } = (await searchBox.boundingBox())!;
   await chooseLayout(p, "Classic");
+  expect(await searchBox.boundingBox()).toMatchObject({ x, y, height });
   await p.reload();
   await expect(
     p.getByRole("button", { name: "Grouped", exact: true }),
@@ -443,6 +449,16 @@ test("touch navigation, persistent dark theme and Russian", async ({
   });
   await openWorkspace(p);
   await chooseLayout(p, "Classic");
+  const filters = p.getByRole("button", { name: "Filters", exact: true });
+  await filters.tap();
+  const labels = p.locator("#filters label");
+  await expect(labels.first()).toBeVisible();
+  expect(
+    await labels.evaluateAll((items) =>
+      items.every((item) => item.scrollWidth <= item.clientWidth),
+    ),
+  ).toBe(true);
+  await filters.tap();
   await p.locator("#burger").tap();
   if (
     !(await p.locator("body").evaluate((el) => el.classList.contains("dark")))
@@ -670,7 +686,7 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   ).toEqual({});
 });
 
-test("all sections share a fixed brand and keep navigation available at every width", async ({
+test("all sections keep navigation and workspace controls aligned at every width", async ({
   page: p,
 }) => {
   // An older account may still have the desktop sidebar saved as collapsed.
@@ -679,7 +695,10 @@ test("all sections share a fixed brand and keep navigation available at every wi
     const board = await response.json();
     await route.fulfill({
       response,
-      json: { ...board, prefs: { ...board.prefs, folded: "1" } },
+      json: {
+        ...board,
+        prefs: { ...board.prefs, folded: "1", layout: "split", filters: "" },
+      },
     });
   });
   await openWorkspace(p);
@@ -696,7 +715,20 @@ test("all sections share a fixed brand and keep navigation available at every wi
         return { x, y, width, height, fontSize, fontWeight, color };
       }),
     );
-  for (const width of [1440, 1920, 901, 900, 390, 320]) {
+  const workspace = () =>
+    p.locator(".workspace-panel").evaluate((panel) => {
+      const { x, y, width } = panel.getBoundingClientRect();
+      const title = panel
+        .querySelector(".pageheading h1")!
+        .getBoundingClientRect();
+      const search = panel.querySelector(".search")?.getBoundingClientRect();
+      return {
+        panel: [x, y, width],
+        title: [title.x, title.y],
+        search: search && [search.x, search.y, search.height],
+      };
+    });
+  for (const width of [1440, 1920, 1200, 1199, 901, 900, 390, 320]) {
     await p.setViewportSize({ width, height: 844 });
     const compact = width <= 900;
     await expect(menu).toHaveCount(compact ? 1 : 0);
@@ -704,6 +736,8 @@ test("all sections share a fixed brand and keep navigation available at every wi
     await p.locator(".top .brand").click();
     await expect(p.locator("#rows")).toBeVisible();
     const baseline = await header();
+    const layout = await workspace();
+    expect(layout.search).toBeDefined();
     expect(baseline).toHaveLength(compact ? 3 : 2);
     expect(baseline[0].x).toBeLessThanOrEqual(24);
     if (compact)
@@ -715,6 +749,13 @@ test("all sections share a fixed brand and keep navigation available at every wi
       await expect(link).toHaveAttribute("aria-current", "page");
       await expect(sidebar).toBeVisible({ visible: !compact });
       expect(await header()).toEqual(baseline);
+      expect(await workspace()).toEqual({
+        ...layout,
+        search: index === 3 ? undefined : layout.search,
+      });
+      expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        width,
+      );
     }
   }
   await menu.click();
