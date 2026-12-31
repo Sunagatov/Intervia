@@ -89,7 +89,7 @@
 .library .directory {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--header-height) - 2 * var(--content-y));
+  height: calc(var(--workspace-height) - 2 * var(--content-y));
   min-height: 480px;
 }
 .library .split {

@@ -163,6 +163,11 @@ test("split view defaults for existing headers and keeps repeated applications d
   await expect(p.locator(".row.stage")).toHaveCount(21);
   await expect(p.locator(".progress")).toHaveText(["21/21", "1/1"]);
   await p.locator(".row.stage").nth(13).scrollIntoViewIfNeeded();
+  const footer = p.getByRole("contentinfo");
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  await expect(
+    footer.getByRole("link", { name: "Send feedback" }),
+  ).toHaveAttribute("href", /^mailto:[^?]+\?subject=Intervia%20feedback$/);
   const heads = p.locator(".split-apps .split-head");
   await expect(heads.first()).toBeInViewport({ ratio: 1 });
   await expect(heads.last()).toBeInViewport({ ratio: 1 });
@@ -192,6 +197,11 @@ test("split view defaults for existing headers and keeps repeated applications d
   await p.setViewportSize({ width: 390, height: 844 });
   await choices.first().click();
   await expect(p.locator(".row.stage")).toBeVisible();
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  await p.locator("#burger").click();
+  await expect(footer).toHaveJSProperty("inert", true);
+  await p.keyboard.press("Escape");
+  await expect(footer).toHaveJSProperty("inert", false);
   await p.getByRole("button", { name: "Back to companies" }).click();
   await expect(choices.first()).toBeFocused();
   await search.fill("");
@@ -423,6 +433,15 @@ test("touch navigation, persistent dark theme and Russian", async ({
   await p.reload();
   await expect(p.locator("body")).toHaveClass(/dark/);
   await expect(p.getByRole("tree", { name: "Собеседования" })).toBeVisible();
+  const footer = p.getByRole("contentinfo");
+  await expect(footer.getByText("Приватность")).toHaveAttribute(
+    "href",
+    "/privacy.html#ru",
+  );
+  await expect(footer.getByText("Условия")).toHaveAttribute(
+    "href",
+    "/terms.html#ru",
+  );
   await expect(p.locator(".top .brand")).toHaveText("intervia.");
   await expect(p.locator(".top h1")).toHaveCount(0);
   await expect(p.locator("#burger")).toHaveAttribute("aria-expanded", "false");
@@ -570,7 +589,7 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   await button("Approved").click();
   await p.locator(".query input").fill(company);
   await expect(p.locator(".entry")).toHaveCount(1);
-  await p.locator(".brand").click();
+  await p.locator(".top .brand").click();
   await p
     .locator(".row.company")
     .filter({ hasText: company })
@@ -1027,7 +1046,7 @@ test("Public policies work in both languages without opening the tracker", async
     ["Privacy policy", "/privacy.html"],
     ["Terms of use", "/terms.html"],
   ]) {
-    const link = page.getByRole("link", { name });
+    const link = page.getByRole("contentinfo").getByRole("link", { name });
     await expect(link).toHaveAttribute("href", path);
     const popup = page.waitForEvent("popup");
     await link.click();
@@ -1036,6 +1055,12 @@ test("Public policies work in both languages without opening the tracker", async
     await expect(
       policy.getByRole("link", { name: "Zufar Sunagatov" }),
     ).toHaveAttribute("href", /^mailto:/);
+    const contact = await policy
+      .locator("#en a[href^='mailto:']")
+      .getAttribute("href");
+    await expect(
+      page.getByRole("link", { name: "Send feedback" }),
+    ).toHaveAttribute("href", contact + "?subject=Intervia%20feedback");
     await policy.getByRole("link", { name: "Русский" }).click();
     await expect(policy.locator("#ru h1")).toBeVisible();
     await expect(policy.locator("#en")).toBeHidden();
@@ -1267,6 +1292,12 @@ test("board headings follow the active group and the chosen view survives reload
   await expect(p.locator(".board-trail")).toHaveCount(0);
   await scroll();
   await expect(stageHead).toBeInViewport({ ratio: 1 });
+  const footer = p.getByRole("contentinfo");
+  await footer.scrollIntoViewIfNeeded();
+  const side = await p.locator("#sidebar").boundingBox();
+  expect(side!.y + side!.height).toBeLessThanOrEqual(
+    (await footer.boundingBox())!.y + 1,
+  );
   await p.setViewportSize({ width: 390, height: 700 });
   await smart.click();
   await scroll();

@@ -215,6 +215,9 @@ export const ru: Record<string, string> = {
   "Discard invalid edits?": "Отменить некорректные изменения?",
   "Discard new record?": "Отменить создание записи?",
   "Check the highlighted fields.": "Проверьте выделенные поля.",
+  "Send feedback": "Отправить отзыв",
+  Privacy: "Приватность",
+  Terms: "Условия",
   "Privacy policy": "Конфиденциальность",
   "Terms of use": "Условия использования",
   "Track applications, interviews and contacts in your private workspace.":

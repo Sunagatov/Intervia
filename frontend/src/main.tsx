@@ -5,7 +5,7 @@ import "./style.css";
 import { Board } from "./Board";
 import { Editor } from "./Editor";
 import { Exchange } from "./Exchange";
-import { Icon, Button, DrawerHost, I18n, PolicyLinks, useT } from "./ui";
+import { Icon, Button, DrawerHost, I18n, Brand, Footer, useT } from "./ui";
 import { AlertHost, useModal } from "./LibraryDialog";
 import { Directory } from "./Directory";
 import { useCooldown, waitMessage } from "./useCooldown";
@@ -44,20 +44,7 @@ const icons = {
   settings: "settings",
 };
 const media = matchMedia("(max-width:900px)");
-function Brand() {
-  return (
-    <>
-      <span className="brandmark" aria-hidden="true">
-        <svg viewBox="0 0 24 24">
-          <path d="M5 19V5h5v14zM14 19v-9h5v9M14 5h5" />
-        </svg>
-      </span>
-      <strong>
-        intervia<span style={{ color: "var(--accent)" }}>.</span>
-      </strong>
-    </>
-  );
-}
+const browserLanguage = navigator.language.split("-")[0];
 function SignIn({
   session,
   open,
@@ -72,8 +59,7 @@ function SignIn({
         : "",
     ),
     [busy, setBusy] = useState(false);
-  const lang = navigator.language.split("-")[0];
-  const t = translate(lang);
+  const t = translate(browserLanguage);
   return (
     <main className="auth">
       <article className="pagecard">
@@ -167,7 +153,6 @@ function SignIn({
         ) : (
           error && <p role="alert">{t(error)}</p>
         )}
-        <PolicyLinks lang={lang} />
       </article>
     </main>
   );
@@ -474,6 +459,7 @@ function Workspace({ initial, owner }: { initial: State; owner: boolean }) {
             </AlertHost.Provider>
           </div>
         </main>
+        <Footer lang={prefs.lang} inert={mobile} />
       </div>
       <DrawerHost.Provider value={setDrawerHost}>
         {edit && (
@@ -552,7 +538,7 @@ window.addEventListener(
 );
 function LoadFailure({ delay }: { delay: number }) {
   const [wait] = useCooldown(delay);
-  const t = translate(navigator.language.split("-")[0]);
+  const t = translate(browserLanguage);
   return (
     <main className="auth">
       <button
@@ -574,7 +560,13 @@ async function start(known?: Session) {
     const session = known ?? (await identify());
     if (session.authenticated)
       root.render(<Workspace initial={await read()} owner={session.owner} />);
-    else root.render(<SignIn session={session} open={start} />);
+    else
+      root.render(
+        <>
+          <SignIn session={session} open={start} />
+          <Footer lang={browserLanguage} />
+        </>,
+      );
   } catch (e) {
     root.render(
       <LoadFailure

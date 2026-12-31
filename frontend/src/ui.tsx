@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -13,24 +14,68 @@ export const DrawerHost = createContext<(host: HTMLElement | null) => void>(
 );
 export const I18n = createContext<Translate>((s) => s);
 export const useT = () => useContext(I18n);
-export function PolicyLinks({ lang }: { lang: string }) {
+export function Brand() {
+  return (
+    <>
+      <span className="brandmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M5 19V5h5v14zM14 19v-9h5v9M14 5h5" />
+        </svg>
+      </span>
+      <strong>
+        intervia<span style={{ color: "var(--accent)" }}>.</span>
+      </strong>
+    </>
+  );
+}
+
+export function Footer({ lang, inert }: { lang: string; inert?: boolean }) {
+  const t = translate(lang);
+  return (
+    <footer className="site-footer" inert={inert}>
+      <div>
+        <div className="brand">
+          <Brand />
+        </div>
+        <small>© {new Date().getFullYear()} Intervia</small>
+      </div>
+      <div className="footer-links">
+        <a className="feedback" href={import.meta.env.FEEDBACK_LINK}>
+          {t("Send feedback")} <ArrowUpRight aria-hidden="true" />
+        </a>
+        <PolicyLinks lang={lang} compact />
+      </div>
+    </footer>
+  );
+}
+
+export function PolicyLinks({
+  lang,
+  compact,
+}: {
+  lang: string;
+  compact?: boolean;
+}) {
   const t = translate(lang);
   const language = lang === "ru" ? "#ru" : "";
   return (
     <div className="policy-links">
       <a
+        aria-label={compact && lang !== "ru" ? t("Privacy policy") : undefined}
         href={`/privacy.html${language}`}
         target="_blank"
         rel="noopener noreferrer"
       >
-        {t("Privacy policy")}
+        {compact ? t("Privacy") : t("Privacy policy")}
       </a>
+      {compact && <span aria-hidden="true">·</span>}
       <a
+        aria-label={compact ? t("Terms of use") : undefined}
         href={`/terms.html${language}`}
         target="_blank"
         rel="noopener noreferrer"
       >
-        {t("Terms of use")}
+        {compact ? t("Terms") : t("Terms of use")}
       </a>
     </div>
   );

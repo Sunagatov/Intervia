@@ -35,6 +35,7 @@
   --orange: #a96918;
   --red: #bc4357;
   --rail: 232px;
+  --footer-height: clamp(82px, 10dvh, 108px);
 }
 * {
   box-sizing: border-box;
@@ -112,14 +113,30 @@ svg {
 .shell {
   --header-height: 65px;
   --content-y: 24px;
-  min-height: 100vh;
+  --workspace-height: calc(
+    100dvh - var(--header-height) - var(--footer-height)
+  );
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
 }
+/* Keep the rail continuous on long pages without covering the footer. */
+.shell::before,
 .side {
-  position: fixed;
-  inset: var(--header-height) auto 0 0;
-  width: var(--rail);
+  grid-area: 2 / 1;
   background: var(--panel);
   border-right: 1px solid var(--line);
+}
+@media screen and (min-width: 901px) {
+  .shell::before {
+    content: "";
+  }
+}
+.side {
+  position: sticky;
+  top: var(--header-height);
+  max-height: var(--workspace-height);
   display: flex;
   flex-direction: column;
   z-index: 4;
@@ -185,11 +202,12 @@ svg {
   flex: 1;
 }
 .main {
-  margin-left: var(--rail);
-  width: calc(100% - var(--rail));
+  grid-column: 2;
+  grid-row: 2;
   min-width: 0;
 }
 .top {
+  grid-column: 1 / -1;
   height: var(--header-height);
   display: flex;
   align-items: center;
@@ -1351,6 +1369,9 @@ h1 {
 }
 @media (max-width: 900px) {
   .side {
+    position: fixed;
+    inset: var(--header-height) auto 0 0;
+    max-height: none;
     padding-top: 20px;
     width: 235px;
     visibility: hidden;
@@ -1504,6 +1525,7 @@ h1 {
   .row .badge::before {
     display: none;
   }
+  .site-footer,
   .side,
   .top,
   .toolbar,
@@ -1514,9 +1536,8 @@ h1 {
   .overlay {
     display: none !important;
   }
-  .main {
-    width: 100%;
-    margin: 0;
+  .shell {
+    display: block;
   }
   .content {
     padding: 0;
@@ -1537,6 +1558,9 @@ h1 {
   place-items: center;
   min-height: 100dvh;
   padding: 14px;
+}
+.auth:has(.pagecard) {
+  min-height: calc(100dvh - var(--footer-height));
 }
 .auth .pagecard {
   width: min(380px, 100%);
@@ -1709,9 +1733,6 @@ button.nav-backdrop {
   gap: 0 18px;
   font-size: 13px;
 }
-.auth .policy-links {
-  margin-top: 16px;
-}
 .policy-links a {
   padding: 9px 0;
   color: var(--board-secondary);
@@ -1719,4 +1740,98 @@ button.nav-backdrop {
 }
 .policy-links a:hover {
   color: var(--accent);
+}
+
+.site-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--footer-height);
+  padding: 8px clamp(16px, 2.15vw, 44px);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  background:
+    url("/assets/waves.svg") center / min(65%, 100% - 380px) 72% no-repeat,
+    color-mix(in srgb, var(--bg), var(--accent) 4%);
+  color: var(--board-secondary);
+  font-size: 13px;
+}
+.dark .site-footer {
+  background-color: #141526;
+}
+.site-footer .brand {
+  color: var(--text);
+  padding: 0;
+  margin-bottom: 4px;
+}
+.site-footer .brandmark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+.site-footer small {
+  font-size: inherit;
+}
+.footer-links {
+  text-align: right;
+}
+.footer-links a {
+  display: inline-block;
+  text-decoration: none;
+  padding: 3px 0;
+}
+.footer-links .feedback {
+  font-weight: 550;
+  font-size: 14px;
+  color: var(--text);
+}
+.feedback svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+  margin-left: 3px;
+}
+.footer-links .policy-links {
+  justify-content: flex-end;
+  gap: 10px;
+  align-items: center;
+}
+.footer-links a:is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 640px) {
+  :root {
+    --footer-height: 74px;
+  }
+  .site-footer {
+    font-size: 12px;
+    padding-inline: 12px;
+    background-size: 45% 60%;
+  }
+  .site-footer .brand strong {
+    font-size: 19px;
+  }
+  .site-footer .brandmark {
+    width: 26px;
+    height: 26px;
+  }
+  .site-footer .brandmark svg {
+    width: 20px;
+    height: 20px;
+  }
+  .footer-links .feedback {
+    font-size: 13px;
+  }
+  .footer-links .policy-links {
+    font-size: inherit;
+    gap: 7px;
+  }
+}
+@media (max-width: 520px) {
+  .site-footer {
+    background-position: center bottom;
+    background-size: 90% 24%;
+  }
 }

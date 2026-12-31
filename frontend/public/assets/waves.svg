@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 100" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="violet">
+      <stop stop-color="#9077eb" stop-opacity="0"/>
+      <stop offset=".25" stop-color="#9275ee" stop-opacity=".55"/>
+      <stop offset=".55" stop-color="#ac8fff"/>
+      <stop offset=".8" stop-color="#926bea" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#926bea" stop-opacity="0"/>
+    </linearGradient>
+    <path id="ridge" vector-effect="non-scaling-stroke" d="M0 85 C126 89 153 36 231 56 S329 92 404 42 S487 95 594 22 S714 83 780 59 S854 85 1000 83"/>
+  </defs>
+  <g stroke="url(#violet)">
+    <use href="#ridge" opacity=".95"/>
+    <use href="#ridge" transform="translate(-5 7) scale(1 .93)" opacity=".78"/>
+    <use href="#ridge" transform="translate(-11 15) scale(1 .85)" opacity=".60"/>
+    <use href="#ridge" transform="translate(-18 24) scale(1 .76)" opacity=".48"/>
+    <use href="#ridge" transform="translate(-27 35) scale(1 .65)" opacity=".36"/>
+    <use href="#ridge" transform="translate(-37 47) scale(1 .53)" opacity=".28"/>
+    <use href="#ridge" transform="translate(-49 60) scale(1 .40)" opacity=".20"/>
+    <use href="#ridge" transform="translate(-63 73) scale(1 .27)" opacity=".14"/>
+    <use href="#ridge" transform="translate(-79 87) scale(1 .13)" opacity=".09"/>
+  </g>
+</svg>

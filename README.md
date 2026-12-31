@@ -280,7 +280,7 @@ Members can keep unmatched employers private. The editor and importer submit nam
 
 ### Privacy and recovery
 
-The [privacy policy](https://intervia.zuf.uk/privacy.html) and [terms of use](https://intervia.zuf.uk/terms.html) are accessible before login and from Settings in English and Russian. They are static pages. A visitor does not need a tracker session to read them. Only invited accounts can sign in.
+The [privacy policy](https://intervia.zuf.uk/privacy.html) and [terms of use](https://intervia.zuf.uk/terms.html) are available in English and Russian in the sign-in and workspace footers and in Settings. **Send feedback** opens your email app with the public contact address from the privacy policy. It includes no tracker data. A visitor does not need a tracker session to read them. Only invited accounts can sign in.
 
 **Settings → Privacy and personal data** downloads the complete tracker as JSON, including hidden records, hierarchy, contact links, vocabulary and preferences. This excludes unrelated catalogue entries and moderation requests. Members can type **DELETE** to remove their tracker and access immediately. Revoking access instead preserves the tracker. Security events contain only a workspace identifier, event type and time. The daily maintenance job removes events older than 90 days. Encrypted recovery archives can retain earlier copies. There is no automatic expiry date. Apply subsequent deletions and revocations before connecting any restored database.
 

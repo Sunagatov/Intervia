@@ -5,7 +5,7 @@
 .split-board {
   --muted: var(--board-secondary);
   --head-size: 46px;
-  height: calc(100dvh - var(--header-height));
+  height: max(360px, var(--workspace-height));
   display: flex;
   flex-direction: column;
 }
