@@ -28,6 +28,23 @@ async function idle(p: Page) {
   await p.waitForTimeout(500);
   await p.waitForLoadState("networkidle");
 }
+// The disposable owner also runs imports. Fast workers can exhaust the
+// six bulk writes per minute before the final fixture is created.
+async function seedBoard(
+  p: Page,
+  options: Parameters<Page["request"]["post"]>[1],
+) {
+  let response = await p.request.post("/api/board", options);
+  if (response.status() === 429) {
+    const delay = Number(response.headers()["retry-after"]);
+    expect(Number.isInteger(delay) && delay > 0 && delay <= 60).toBe(true);
+    test.setTimeout(test.info().timeout + delay * 1000);
+    await p.waitForTimeout(delay * 1000);
+    response = await p.request.post("/api/board", options);
+  }
+  expect(response.status()).toBe(200);
+}
+
 async function chooseLayout(p: Page, layout: "Classic" | "Split view") {
   const target = p.locator(layout === "Classic" ? ".board" : ".split-board");
   if (await target.isVisible()) return;
@@ -89,7 +106,7 @@ test("split view defaults for existing headers and keeps repeated applications d
     other = crypto.randomUUID();
   const roles = [crypto.randomUUID(), crypto.randomUUID()];
   const name = "Studio " + unique();
-  const seeded = await p.request.post("/api/board", {
+  await seedBoard(p, {
     headers: { "X-CSRF-TOKEN": csrf },
     data: {
       revision,
@@ -124,7 +141,6 @@ test("split view defaults for existing headers and keeps repeated applications d
       ],
     },
   });
-  expect(seeded.status()).toBe(200);
   const fresh = await (await p.request.get("/api/board")).json();
   const legacy = await p.request.post("/api/board", {
     headers: { "X-CSRF-TOKEN": csrf },
@@ -1174,7 +1190,7 @@ test("board headings follow the active group and the chosen view survives reload
   const name = "Test studio " + unique();
   const { csrf } = await (await p.request.get("/api/session")).json();
   const { revision } = await (await p.request.get("/api/board")).json();
-  const seeded = await p.request.post("/api/board", {
+  await seedBoard(p, {
     headers: { "X-CSRF-TOKEN": csrf },
     data: {
       revision,
@@ -1214,7 +1230,6 @@ test("board headings follow the active group and the chosen view survives reload
       ],
     },
   });
-  expect(seeded.status()).toBe(200);
   await p.reload();
   await p.locator("#search").fill(name);
   const smart = p.getByRole("button", { name: "Smart", exact: true });
