@@ -7,6 +7,13 @@ import {
   type MouseEvent,
   type KeyboardEvent,
 } from "react";
+import {
+  BoardHeader,
+  HeaderSwitch,
+  Progress,
+  progress,
+  headerGroups,
+} from "./BoardHeaders";
 import { Icon, Button, Badge, Logo, useT } from "./ui";
 import {
   tabs,
@@ -313,14 +320,18 @@ export function Board({
     p.lang === "ru" ? "ru-RU" : "en-GB",
     { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
   );
+  const childrenOf = (id: string) => get(id).filter(shown);
   function renderRow(r: Row) {
     const { kind, id, fields: f } = r,
       isCompany = kind === "company",
       stage = kind === "stage",
       expanded = open.has(id);
-    const children = get(id).filter(shown),
-      ongoing = children.filter(active).length,
-      done = children.filter((s) => s.fields.status === "Completed").length;
+    const children = childrenOf(id);
+    const ongoing = isCompany ? children.filter(active).length : 0;
+    const applications =
+      children.length +
+      " " +
+      t(children.length === 1 ? "application" : "applications");
     const date = f.date ? dateFormat.format(new Date(f.date)) : "—";
     const schedule = stage
       ? [f.time, f.duration && f.duration + " " + t("min")]
@@ -339,14 +350,12 @@ export function Board({
       </button>
     );
     const sub = isCompany
-      ? t(f.industry || "Other") +
-        " · " +
-        children.length +
-        " " +
-        t(children.length === 1 ? "application" : "applications")
+      ? [t(f.industry || "Other"), p.noDate && applications]
+          .filter(Boolean)
+          .join(" · ")
       : stage
         ? t(f.interviewFormat || "")
-        : [f.location, f.jobId, f.grade, f.department, f.team]
+        : [p.noDate && f.location, f.jobId, f.grade, f.department, f.team]
             .filter(Boolean)
             .join(" · ");
     const title = (
@@ -367,38 +376,31 @@ export function Board({
         : /offer/i.test(f.name)
           ? "brief"
           : "chat";
-    const result = isCompany ? (
-      ongoing ? (
-        ongoing + " " + t("active")
-      ) : (
-        "—"
-      )
-    ) : stage ? (
+    const completion =
+      kind === "application" && children.length ? progress(children) : null;
+    const activity = ongoing ? ongoing + " " + t("active") : "";
+    const result = stage ? (
       <Badge status={f.result} />
-    ) : children.length ? (
-      <span className="progress">
-        <span className="bar">
-          <i style={{ width: (100 * done) / children.length + "%" }} />
-        </span>
-        {done}/{children.length}
-      </span>
+    ) : completion ? (
+      <Progress {...completion} />
     ) : (
-      "—"
+      activity || "—"
     );
-    const meta = isCompany
-      ? ongoing && !p.noResult
-        ? ongoing + " " + t("active")
-        : ""
-      : [
-          !p.noDate && f.date ? date : "",
-          !p.noDate && schedule,
-          !p.noResult &&
-            (stage
-              ? t(f.result || "")
-              : done + "/" + children.length + " " + t("stages")),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+    const detail = isCompany ? applications : stage ? date : f.location;
+    const secondLine = stage ? schedule : !isCompany && f.date ? date : "";
+    const outcome = stage
+      ? t(f.result || "")
+      : completion
+        ? completion.count + " " + t("stages")
+        : activity;
+    const meta = [
+      !stage && !p.noDate && detail,
+      !isCompany && !p.noDate && f.date && date,
+      !p.noDate && schedule,
+      !p.noResult && outcome,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const activate = () => (stage ? editRow(r) : toggle(id));
     return (
       <div
@@ -472,8 +474,8 @@ export function Board({
           <Badge status={f.status} />
         </div>
         <div className={"date cell-date" + (p.noDate ? " col-hidden" : "")}>
-          {date}
-          {schedule && <span className="date-clock">{schedule}</span>}
+          {detail || "—"}
+          {secondLine && <span className="date-clock">{secondLine}</span>}
         </div>
         <div
           className={"muted cell-result" + (p.noResult ? " col-hidden" : "")}
@@ -499,12 +501,13 @@ export function Board({
       </div>
     );
   }
+  const grouped = p.headers === "grouped";
   const cols = [
-    "minmax(220px,2.5fr)",
-    "minmax(116px,1.2fr)",
-    !p.noDate && "minmax(128px,1.15fr)",
-    !p.noResult && "minmax(88px,.9fr)",
-    "55px",
+    "minmax(0,2.5fr)",
+    "minmax(104px,1.2fr)",
+    !p.noDate && "minmax(106px,1.15fr)",
+    !p.noResult && "minmax(118px,.9fr)",
+    "50px",
   ]
     .filter(Boolean)
     .join(" ");
@@ -549,6 +552,7 @@ export function Board({
           click={() => change({ filters: p.filters ? "" : "1" })}
         />
         <div className="right">
+          <HeaderSwitch grouped={grouped} change={change} />
           <button
             type="button"
             className="btn compact add-company"
@@ -660,32 +664,37 @@ export function Board({
           />
         </div>
       )}
-      <div className="table" style={{ "--cols": cols } as React.CSSProperties}>
-        <div className="table-inner">
-          <div className="row head">
-            <div>{t("Company / application / stage")}</div>
-            <div>{t("Status")}</div>
-            <div className={p.noDate ? "col-hidden" : ""}>
-              {t("Date & time")}
-            </div>
-            <div className={p.noResult ? "col-hidden" : ""}>
-              {t("Result / progress")}
-            </div>
-            <div />
-          </div>
-          <div id="rows" role="tree" tabIndex={-1} aria-label={t("Interviews")}>
-            {rows.length ? (
-              rows.map(renderRow)
-            ) : (
-              <div className="empty">
-                {t(
-                  state.rows.some((r) => r.kind === "company")
-                    ? "No matching records. Try clearing the filters."
-                    : "Use + to add your first company.",
-                )}
+      <div
+        className="table"
+        data-headers={grouped ? "grouped" : "smart"}
+        style={{ "--cols": cols } as React.CSSProperties}
+      >
+        <div id="rows" role="tree" tabIndex={-1} aria-label={t("Interviews")}>
+          {rows.length ? (
+            headerGroups(rows).map((group) => (
+              <div
+                key={group[0].id}
+                className="board-section"
+                role="presentation"
+              >
+                <BoardHeader
+                  first={group[0]}
+                  byId={byId}
+                  childrenOf={childrenOf}
+                  prefs={p}
+                />
+                {group.map(renderRow)}
               </div>
-            )}
-          </div>
+            ))
+          ) : (
+            <div className="empty">
+              {t(
+                state.rows.some((r) => r.kind === "company")
+                  ? "No matching records. Try clearing the filters."
+                  : "Use + to add your first company.",
+              )}
+            </div>
+          )}
         </div>
       </div>
       {menu && (

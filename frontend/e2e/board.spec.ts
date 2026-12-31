@@ -1028,3 +1028,99 @@ test("closing export cancels pending print and leaves a new import untouched", a
   });
   await expect(p.locator(".preview")).toContainText("Draft");
 });
+
+test("board headings follow the active group and the chosen view survives reload", async ({
+  page: p,
+}) => {
+  await openWorkspace(p);
+  const company = crypto.randomUUID();
+  const role = crypto.randomUUID();
+  const name = "Test studio " + unique();
+  const { csrf } = await (await p.request.get("/api/session")).json();
+  const { revision } = await (await p.request.get("/api/board")).json();
+  const seeded = await p.request.post("/api/board", {
+    headers: { "X-CSRF-TOKEN": csrf },
+    data: {
+      revision,
+      request: crypto.randomUUID(),
+      commands: [
+        {
+          action: "create",
+          id: company,
+          kind: "company",
+          fields: { name, status: "Active" },
+        },
+        {
+          action: "create",
+          id: role,
+          parent: company,
+          kind: "application",
+          fields: {
+            name: "Test engineer",
+            status: "In progress",
+            location: "London",
+          },
+        },
+        ...Array.from({ length: 24 }, (_, i) => ({
+          action: "create",
+          id: crypto.randomUUID(),
+          parent: role,
+          kind: "stage",
+          fields: { name: "Round " + i, status: "Completed", result: "Passed" },
+        })),
+        {
+          action: "create",
+          id: crypto.randomUUID(),
+          parent: company,
+          kind: "application",
+          fields: { name: "Designer", status: "Applied" },
+        },
+      ],
+    },
+  });
+  expect(seeded.status()).toBe(200);
+  await p.reload();
+  await p.locator("#search").fill(name);
+  const smart = p.getByRole("button", { name: "Smart", exact: true });
+  const grouped = p.getByRole("button", { name: "Grouped", exact: true });
+  await expect(smart).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".head > div:first-child")).toHaveText([
+    "Company",
+    "Application",
+    "Interview stage",
+    "Application",
+  ]);
+  const trail = p.locator(".board-trail").filter({ hasText: "Test engineer" });
+  const stageHead = p.locator('.head[data-level="stage"]');
+  const scroll = () =>
+    p
+      .locator(".row.stage")
+      .nth(10)
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(trail).not.toBeInViewport();
+  await scroll();
+  await expect(trail).toBeInViewport({ ratio: 1 });
+  await expect(trail).toContainText(name);
+  await expect(stageHead).toBeInViewport({ ratio: 1 });
+  await expect(stageHead.locator("div")).toHaveText([
+    "Interview stage",
+    "Status",
+    "Date & time",
+    "Result",
+  ]);
+  await grouped.click();
+  await idle(p);
+  await p.reload();
+  await expect(grouped).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator("#search")).toHaveValue(name);
+  await expect(p.locator(".board-trail")).toHaveCount(0);
+  await scroll();
+  await expect(stageHead).toBeInViewport({ ratio: 1 });
+  await p.setViewportSize({ width: 390, height: 700 });
+  await smart.click();
+  await scroll();
+  await expect(trail).toBeInViewport({ ratio: 1 });
+  await expect(stageHead).toBeInViewport({ ratio: 1 });
+  await p.locator("#search").fill("");
+  await idle(p);
+});

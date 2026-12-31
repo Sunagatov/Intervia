@@ -54,6 +54,8 @@
 
 Intervia keeps a job search organised around **companies → applications → interview stages**. Each application has its own timeline, contacts and notes, even when you apply for several roles at the same company.
 
+On **Interviews**, choose **Smart** (the default) to keep the company and role above the current column labels as you scroll. Choose **Grouped** for indented headings at each level. Both views keep the current headings visible. Intervia saves the choice with your account.
+
 In **Contacts** and **Companies**, press `/` to search. Choose a name to see linked applications and interview stages. On a phone, **Back** returns to the same search and scroll position. The administrator can stage company approvals under **Review** and undo them before choosing **Save decisions**. Intervia saves all selected decisions together. Only approved names and administrator-provided logos enter the shared catalogue.
 
 Use **Settings** to follow the system theme or choose light or dark mode, switch languages, manage interview options and import or export CSV files.
