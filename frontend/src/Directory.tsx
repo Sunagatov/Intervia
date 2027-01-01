@@ -402,6 +402,7 @@ export function Directory({
         </section>
         {item ? (
           <Profile
+            lang={state.prefs.lang}
             key={item.id}
             item={item}
             opened={opened}

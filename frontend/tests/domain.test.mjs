@@ -220,7 +220,10 @@ test("directory links unique employer aliases and deduplicates stage contacts", 
   const data = directory(state);
   assert.equal(data.employers.get("one").id, "c1");
   assert.equal(data.employers.has("two"), false);
-  assert.equal(data.people.get("c1").size, 2);
+  assert.deepEqual(
+    data.contacts.map((contact) => contact.id),
+    ["one", "two"],
+  );
   assert.equal(data.jobs.get("one").length, 1);
   assert.equal(data.jobs.get("two")[0].id, "role");
   assert.equal(data.catalogue.length, 3);

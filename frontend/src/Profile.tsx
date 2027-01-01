@@ -11,7 +11,7 @@ import {
   Pencil,
   Plus,
 } from "lucide-react";
-import { type Row, type Edit } from "./model";
+import { stageDateFormat, type Row, type Edit } from "./model";
 import { Logo, useT } from "./ui";
 import { tone } from "./words";
 import { type DirectoryData } from "./relationships";
@@ -95,6 +95,7 @@ function EmailActions({ email }: { email: string }) {
 }
 
 export function Profile({
+  lang,
   item,
   data,
   back,
@@ -102,6 +103,7 @@ export function Profile({
   edit,
   opened,
 }: {
+  lang: string;
   item: Row;
   data: DirectoryData;
   back: () => void;
@@ -121,7 +123,7 @@ export function Profile({
       .get(job.id)
       .filter((stage) => company || stage.links.includes(item.id)),
   );
-  const contacts = Array.from(data.people.get(item.id) || []);
+  const dateFormat = stageDateFormat(lang);
   const returnButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (opened && matchMedia("(max-width:760px)").matches) {
@@ -142,35 +144,31 @@ export function Profile({
     ["Telegram", f.telegram],
   ];
   return (
-    <article
-      className={company ? "profile org" : "profile"}
-      aria-label={f.name}
-    >
-      <div className="vista" aria-hidden="true" />
-      <div className="toolrow">
-        <button className="btn back" ref={returnButton} onClick={back}>
-          <ChevronLeft />
-          {t("Back")}
-        </button>
-        {canonical ? (
-          <button
-            className="btn"
-            onClick={() => edit({ kind: "company", canonical })}
-          >
-            <Plus />
-            {t("Add to board")}
-          </button>
-        ) : (
-          <button
-            className="btn"
-            onClick={() => edit({ kind: item.kind, row: item })}
-          >
-            <Pencil />
-            {t("Edit")}
-          </button>
-        )}
-      </div>
+    <article className="profile" aria-label={f.name}>
       <div className="bio">
+        <div className="toolrow">
+          <button className="btn back" ref={returnButton} onClick={back}>
+            <ChevronLeft />
+            {t("Back")}
+          </button>
+          {canonical ? (
+            <button
+              className="btn"
+              onClick={() => edit({ kind: "company", canonical })}
+            >
+              <Plus />
+              {t("Add to board")}
+            </button>
+          ) : (
+            <button
+              className="btn"
+              onClick={() => edit({ kind: item.kind, row: item })}
+            >
+              <Pencil />
+              {t("Edit")}
+            </button>
+          )}
+        </div>
         <Avatar row={item} lead />
         <h2>{f.name}</h2>
         <div className="subtitle">
@@ -235,7 +233,10 @@ export function Profile({
             </section>
           )}
           <section>
-            <h3>{t(company ? "Applications" : "Linked applications")}</h3>
+            <h3>
+              {t(company ? "Applications" : "Linked applications")}
+              <span>{jobs.length}</span>
+            </h3>
             {jobs.map((job) => {
               const parent = data.byId.get(job.parent!)!;
               const status = job.fields.status;
@@ -263,29 +264,12 @@ export function Profile({
             })}
             {!jobs.length && <p>{t("No applications yet")}</p>}
           </section>
-          {company && (
-            <section>
-              <h3>{t("Contacts")}</h3>
-              {contacts.map((c) => (
-                <button
-                  className="line person"
-                  key={c.id}
-                  onClick={() => jump(c)}
-                >
-                  <Avatar row={c} />
-                  <span>
-                    <b>{c.fields.name}</b>
-                    <small>{c.fields.position || c.fields.email}</small>
-                  </span>
-                  <ChevronRight />
-                </button>
-              ))}
-              {!contacts.length && <p>{t("No contacts yet")}</p>}
-            </section>
-          )}
           {stages.length > 0 && (
             <section>
-              <h3>{t("Stages")}</h3>
+              <h3>
+                {t("Stages")}
+                <span>{stages.length}</span>
+              </h3>
               {stages.map((stage) => {
                 const job = data.byId.get(stage.parent!)!;
                 return (
@@ -299,12 +283,17 @@ export function Profile({
                     <CalendarDays />
                     <span>
                       {t(stage.fields.name)}
-                      <small>
-                        {[job.fields.name, stage.fields.date, stage.fields.time]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
+                      <small>{job.fields.name}</small>
                     </span>
+                    {(stage.fields.date || stage.fields.time) && (
+                      <span className="schedule">
+                        {stage.fields.date &&
+                          dateFormat.format(new Date(stage.fields.date))}
+                        {stage.fields.time && (
+                          <small>{stage.fields.time}</small>
+                        )}
+                      </span>
+                    )}
                     <span
                       className="state"
                       data-tone={tone(stage.fields.status)}

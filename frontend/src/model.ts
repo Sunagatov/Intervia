@@ -84,6 +84,14 @@ const terminals = [
 export function closedStatuses(vocab: State["vocab"]) {
   return new Set([...terminals, ...(vocab.terminal || [])]);
 }
+export const stageDateFormat = (lang: string) =>
+  new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
 const londonTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/London",
   year: "numeric",

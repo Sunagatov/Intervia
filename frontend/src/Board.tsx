@@ -24,6 +24,7 @@ import {
   moveVisible,
   view,
   london,
+  stageDateFormat,
   sources,
   interviewFormats,
   unique,
@@ -362,10 +363,7 @@ export function Board({
       ...point,
     });
   }
-  const dateFormat = new Intl.DateTimeFormat(
-    p.lang === "ru" ? "ru-RU" : "en-GB",
-    { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
-  );
+  const dateFormat = stageDateFormat(p.lang);
   const childrenOf = (id: string) => get(id).filter(shown);
   function renderRow(r: Row) {
     const { kind, id, fields: f } = r,

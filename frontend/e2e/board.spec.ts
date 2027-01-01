@@ -209,6 +209,8 @@ test("split view defaults for existing headers and keeps repeated applications d
   await p.locator(".application .toggle").click();
   await p.getByRole("button", { name: "Add stage", exact: true }).click();
   await p.locator("#f-name").fill("Design review");
+  await p.locator("#f-date").fill("2030-05-01");
+  await p.locator("#f-time").fill("14:30");
   await p.locator("#f-status").selectOption("Completed");
   await p.getByRole("button", { name: "Create", exact: true }).click();
   await expect(p.locator(".row.stage")).toContainText("Design review");
@@ -241,6 +243,14 @@ test("split view defaults for existing headers and keeps repeated applications d
   await chooseLayout(p, "Split view");
   await p.reload();
   await expect(p.locator(".split-board")).toBeVisible();
+
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.locator("#nav button").nth(1).click();
+  await p.locator(".query input").fill(name + " East");
+  await p.locator(".entry").click();
+  await expect(p.locator(".profile h3 span")).toHaveText(["1", "1"]);
+  await expect(p.locator(".schedule")).toContainText("1 May 2030");
+  await expect(p.locator(".schedule small")).toHaveText("14:30");
 });
 
 test("hierarchy, keyboard, save on close, duplicate, drag, filters, deletion counts", async ({
@@ -613,7 +623,9 @@ test("search, linked profiles, review, preferences and mobile back", async ({
   await expect(heading).toHaveText(contact);
   await p.locator("button.property").click();
   await expect(heading).toHaveText(company);
-  await expect(p.locator(".person")).toContainText(contact);
+  await expect(p.locator(".profile h3 span")).toHaveText(["0"]);
+  await expect(p.getByRole("heading", { name: "Contacts" })).toHaveCount(0);
+  await expect(p.locator(".profile")).not.toContainText(contact);
   await p.locator(".review").click();
   const row = p.locator(".decision").filter({ hasText: company });
   await row.getByText(/approve/i).click();
@@ -728,7 +740,7 @@ test("all sections keep navigation and workspace controls aligned at every width
         search: search && [search.x, search.y, search.height],
       };
     });
-  for (const width of [1440, 1920, 1200, 1199, 901, 900, 390, 320]) {
+  for (const width of [1440, 2560, 1200, 1199, 901, 900, 390, 320]) {
     await p.setViewportSize({ width, height: 844 });
     const compact = width <= 900;
     await expect(menu).toHaveCount(compact ? 1 : 0);
@@ -738,6 +750,11 @@ test("all sections keep navigation and workspace controls aligned at every width
     const baseline = await header();
     const layout = await workspace();
     expect(layout.search).toBeDefined();
+    if (!compact) {
+      const [x, , panelWidth] = layout.panel;
+      expect(x - (await sidebar.boundingBox())!.width).toBe(19);
+      expect(width - x - panelWidth).toBe(19);
+    }
     expect(baseline).toHaveLength(compact ? 3 : 2);
     expect(baseline[0].x).toBeLessThanOrEqual(24);
     if (compact)

@@ -6,19 +6,6 @@
   display: flex;
   flex-direction: column;
 }
-.dark .split-board {
-  --bg: #10131d;
-  --panel: #171b28;
-  --soft: #1e2332;
-  --text: #f5f5fb;
-  --muted: #bccbe2;
-  --accent: #ceafff;
-  --accent-soft: #382e50;
-  --position-tint: 10%;
-  --line: #343b50;
-  background: var(--bg);
-  color: var(--text);
-}
 .split-filters {
   max-height: 42%;
   overflow: auto;
@@ -101,7 +88,7 @@
   display: grid;
   align-items: center;
   grid-template-columns: var(--cols);
-  padding-inline: 16px;
+  padding-inline: calc(var(--panel-inset) - 8px);
 }
 .split-head {
   position: sticky;
@@ -116,6 +103,7 @@
   font-size: clamp(13px, 0.95vw, 16px);
 }
 .company-list {
+  padding-inline: 8px;
   --cols: minmax(0, 1fr) clamp(100px, 32%, 124px);
 }
 .company-choice {
@@ -125,7 +113,7 @@
   border: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
-  min-height: 70px;
+  min-height: 65px;
   padding-block: 8px;
   letter-spacing: -0.25px;
   scroll-margin-top: 2px;
@@ -139,9 +127,6 @@
   border-radius: 10px;
   border-color: transparent;
 }
-.dark .company-choice[aria-current] {
-  background: linear-gradient(110deg, #483e64, #4d4564);
-}
 .company-choice[data-hidden="true"] {
   opacity: 0.55;
 }
@@ -151,10 +136,10 @@
 .split-board .logo {
   background: var(--panel);
   border-radius: 11px;
-  width: 45px;
-  height: 45px;
+  width: 42px;
+  height: 42px;
   font-size: 18px;
-  margin-right: clamp(10px, 1.1vw, 19px);
+  margin-right: 12px;
 }
 .split-board .logo-image {
   background: white;
@@ -179,11 +164,11 @@
   overflow: hidden;
 }
 .company-name strong {
-  font-size: clamp(14px, 1vw, 17px);
+  font-size: clamp(15px, 1.2vw, 17px);
   font-weight: 680;
 }
 .company-name small {
-  font-size: clamp(12px, 0.86vw, 15px);
+  font-size: clamp(12px, 1vw, 14px);
   color: var(--muted);
 }
 .company-name small svg {
@@ -206,6 +191,8 @@
   width: 8px;
 }
 .selected-heading {
+  position: relative;
+  isolation: isolate;
   grid-row: 1 / 3;
   padding: 16px calc(var(--panel-inset) + var(--stage-inset));
 }
@@ -217,19 +204,19 @@
   color: var(--accent);
 }
 .selected-heading strong {
-  font-size: clamp(26px, 2.15vw, 36px);
+  font-size: clamp(26px, 2.4vw, 32px);
   letter-spacing: -1px;
   font-weight: 740;
 }
 .selected-heading small {
-  font-size: clamp(15px, 1.16vw, 20px);
+  font-size: 16px;
 }
 .selected-heading .logo {
-  width: 66px;
-  height: 66px;
+  width: 84px;
+  height: 84px;
   font-size: 24px;
   margin-right: 8px;
-  border-radius: 16px;
+  border-radius: 20px;
 }
 .back-to-companies {
   display: none;
@@ -401,6 +388,10 @@
   }
   .company-pane {
     border-right: 0;
+  }
+  .selected-heading .logo {
+    width: 60px;
+    height: 60px;
   }
   .back-to-companies {
     display: grid;

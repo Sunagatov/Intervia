@@ -182,8 +182,7 @@
 .library .dropdown button:hover {
   background: var(--soft);
 }
-.library .ident,
-.library .person span:nth-child(2) {
+.library .ident {
   display: grid;
   text-align: left;
   gap: 1px;
@@ -195,8 +194,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.library .ident b,
-.library .person b {
+.library .ident b {
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.015em;
@@ -262,37 +260,43 @@
 
 /* A compact identity row on desktop leaves room for the linked records. */
 .library .profile {
+  container-type: inline-size;
+  --profile-inset: var(--page-gutter);
   position: relative;
   isolation: isolate;
   min-width: 0;
   min-height: 0;
 }
-.library .vista {
+.library .profile::before,
+.selected-heading::before {
+  content: "";
   position: absolute;
   inset: 0 0 auto;
-  height: 132px;
+  height: 135px;
   background: url(/assets/intervia-hills.svg) center top/100% 100% no-repeat;
-  opacity: 0.67;
-  mask-image: linear-gradient(black 12%, transparent 95%);
+  opacity: 0.92;
+  mask-image: linear-gradient(black 22%, transparent 98%);
   z-index: -1;
 }
-.dark .library .vista {
+.dark .library .profile::before,
+.dark .selected-heading::before {
   filter: brightness(0.4) saturate(1.5);
 }
 .library .toolrow {
-  position: absolute;
-  right: var(--page-gutter);
-  top: 20px;
+  grid-column: -2;
+  grid-row: 1/3;
 }
 .library .bio {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 3px 18px;
-  padding: 24px var(--page-gutter) 20px;
+  gap: 4px 18px;
+  padding: var(--page-gutter) var(--profile-inset);
+  border-bottom: 1px solid var(--line);
 }
 .library .bio > .face,
 .library .bio > .mark {
+  grid-column: 1;
   grid-row: 1/3;
   width: 72px;
   height: 72px;
@@ -311,32 +315,45 @@
 .library .bio h2 {
   align-self: end;
   font-size: 23px;
-  padding-right: 98px;
+  grid-column: 2;
 }
 .library .bio .subtitle {
   align-self: start;
   color: var(--board-secondary);
   overflow-wrap: anywhere;
-  padding-right: 86px;
+  grid-column: 2;
 }
 .library .quick-actions {
-  grid-column: 2;
+  grid-column: 3;
+  grid-row: 1/3;
   flex-wrap: wrap;
-  margin-top: 5px;
+  gap: 10px;
 }
-.library .quick-actions .btn {
-  min-height: 32px;
-  padding: 6px 11px;
+.library .bio .btn {
+  min-height: 42px;
+  border-radius: 10px;
 }
 .library .profilebody {
-  padding: 4px var(--page-gutter) 24px;
+  padding: 24px var(--profile-inset);
   overflow-wrap: anywhere;
 }
 .library .profilebody h3 {
-  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.library .profilebody h3 span {
+  background: var(--soft);
+  color: var(--board-secondary);
+  font-size: 13px;
+  letter-spacing: normal;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 7px;
 }
 .library .profilebody section + section {
-  margin-top: 24px;
+  margin-top: 26px;
 }
 .library .line,
 .library button.line {
@@ -350,6 +367,9 @@
   border-bottom: 1px solid var(--line);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.library .profilebody .line:last-child {
+  border-bottom: 0;
 }
 .library .property > span:first-child {
   flex: none;
@@ -384,9 +404,13 @@
 .library .job small {
   display: block;
 }
+.library .schedule {
+  width: 125px;
+  font-variant-numeric: tabular-nums;
+}
 .library .job .state {
   font-size: 12px;
-  width: 142px;
+  width: 120px;
   display: flex;
   gap: 7px;
   align-items: center;
@@ -399,11 +423,6 @@
   border-radius: 50%;
   background: var(--status-color, var(--accent));
   flex: none;
-}
-.library .person .face {
-  width: 32px;
-  height: 32px;
-  font-size: 12px;
 }
 .library .notes {
   white-space: pre-line;
@@ -670,6 +689,146 @@
   }
 }
 
+@media (min-width: 1200px) {
+  .library .pillcount {
+    font-size: 14px;
+    padding: 4px 9px;
+  }
+  .library .list {
+    --avatar-size: 42px;
+  }
+  .library button.entry {
+    min-height: 65px;
+  }
+  .library .ident b {
+    font-size: 17px;
+    letter-spacing: -0.03em;
+  }
+  .library .ident small {
+    font-size: 14px;
+  }
+  .library .profile {
+    --profile-inset: 28px;
+  }
+  .library .bio > .mark,
+  .library .bio > .face {
+    width: 84px;
+    height: 84px;
+  }
+  .library .bio > .mark {
+    border-radius: 20px;
+  }
+  .library .bio h2 {
+    font-size: 32px;
+  }
+  .library .bio .subtitle {
+    font-size: 16px;
+  }
+  .library .profilebody h3,
+  .library .settings-section h2 {
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+  .library .line,
+  .library button.line {
+    min-height: 53px;
+    font-size: 16px;
+    padding-inline: 0;
+    letter-spacing: -0.018em;
+  }
+  .library .job {
+    font-weight: 500;
+  }
+  .library button.job:has(small) {
+    min-height: 65px;
+  }
+  .library .job small {
+    margin-top: 2px;
+    font-weight: 400;
+    letter-spacing: normal;
+    font-size: 13px;
+  }
+  .library .job .state,
+  .library .schedule {
+    font-size: 14px;
+  }
+  .library .job > svg:first-child {
+    width: 22px;
+    height: 22px;
+  }
+  .library .line svg:last-child {
+    width: 18px;
+    height: 18px;
+  }
+  .library .settings-section {
+    grid-template-columns: calc(var(--list-width) - var(--panel-inset)) minmax(
+        0,
+        1fr
+      );
+  }
+  .library .setting,
+  .library button.setting {
+    font-size: 16px;
+    min-height: 60px;
+  }
+  .library .setting:after {
+    left: 54px;
+  }
+  .library .seticon {
+    width: 34px;
+    height: 34px;
+  }
+  .library .seticon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .library .modes {
+    width: 260px;
+  }
+  .library .modes button {
+    height: 36px;
+    font-size: 14px;
+  }
+  .library .notes {
+    font-size: 16px;
+  }
+}
+@container (max-width: 880px) {
+  .library .bio {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .library .quick-actions {
+    grid-column: 1/-1;
+    grid-row: 3;
+    margin-top: 10px;
+  }
+}
+@container (max-width: 600px) {
+  .library button.job {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 4px;
+    min-height: 60px;
+  }
+  .library .job > :first-child {
+    grid-row: 1/4;
+  }
+  .library .job > :last-child {
+    grid-column: 3;
+    grid-row: 1/4;
+  }
+  .library .schedule {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .library .job .state,
+  .library .schedule {
+    width: auto;
+    grid-column: 2;
+  }
+}
 @media (max-width: 1199px) {
   .library .split {
     --list-width: clamp(264px, 31%, 320px);
@@ -769,8 +928,7 @@
   .library .entry:has(+ [aria-pressed="true"]):after {
     display: block;
   }
-  .library .ident b,
-  .library .person b {
+  .library .ident b {
     font-size: 15px;
   }
   .library .face,
@@ -788,6 +946,7 @@
     overflow: clip;
   }
   .library .toolrow {
+    position: absolute;
     justify-content: space-between;
     inset: 12px 12px auto;
   }
@@ -822,9 +981,10 @@
     margin-top: 4px;
   }
   .library .quick-actions {
+    margin-top: 5px;
     justify-content: center;
   }
-  .library .vista {
+  .library .profile::before {
     height: 152px;
     opacity: 1;
     mask-image: linear-gradient(black 70%, transparent);
@@ -844,23 +1004,6 @@
   }
   .library .property span:nth-child(2) {
     flex-wrap: wrap;
-  }
-  .library button.job {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    row-gap: 4px;
-    min-height: 60px;
-  }
-  .library .job > :first-child {
-    grid-row: 1/3;
-  }
-  .library .job > :last-child {
-    grid-column: 3;
-    grid-row: 1/3;
-  }
-  .library .job .state {
-    width: auto;
-    grid-column: 2;
   }
   .library .settings-section {
     display: block;

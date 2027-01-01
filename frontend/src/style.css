@@ -34,7 +34,7 @@
   --board-secondary: #596277;
   --orange: #a96918;
   --red: #bc4357;
-  --rail: 232px;
+  --rail: 224px;
   --page-gutter: 24px;
   --panel-inset: 16px;
   --control-height: 44px;
@@ -57,14 +57,14 @@ body {
     sans-serif;
 }
 body.dark {
-  --bg: #151822;
-  --panel: #202431;
-  --soft: #282c3b;
-  --text: #e8eaf3;
-  --muted: #a0a7bb;
-  --line: #343849;
-  --accent: #a89aff;
-  --accent-soft: #393150;
+  --bg: #10141f;
+  --panel: #191e2b;
+  --soft: #22283a;
+  --text: #f4f5fb;
+  --muted: #abb6d0;
+  --line: #30384c;
+  --accent: #baa4ff;
+  --accent-soft: #393154;
   --status-green: #46d58a;
   --status-blue: #52a8ff;
   --status-orange: #ffb340;
@@ -75,7 +75,7 @@ body.dark {
   --position-tint: 8%;
   --badge-tint: 19%;
   --badge-ink: 80%;
-  --board-secondary: #b9c1d4;
+  --board-secondary: #b2bfd7;
   --orange: #f2c47f;
   --red: #f39aaa;
   --shadow: 0 14px 50px #0004;
@@ -115,8 +115,8 @@ svg {
   stroke-linejoin: round;
 }
 .shell {
-  --list-width: clamp(320px, 31%, 420px);
-  --header-height: 65px;
+  --list-width: clamp(320px, 31%, 374px);
+  --header-height: 68px;
   --workspace-height: calc(100dvh - var(--header-height));
   --panel-height: calc(var(--workspace-height) - 2 * var(--page-gutter));
   min-height: 100dvh;
@@ -169,7 +169,6 @@ svg {
   background: transparent;
   display: flex;
   align-items: center;
-  gap: 11px;
   text-align: left;
   padding: 11px 12px;
   border-radius: 8px;
@@ -233,9 +232,7 @@ svg {
   font-size: 12px;
 }
 .content {
-  max-width: 1800px;
-  margin: 0 auto;
-  padding: var(--page-gutter);
+  padding: var(--page-gutter) min(19px, var(--page-gutter));
 }
 .eyebrow {
   font-size: 11px;
@@ -1041,7 +1038,53 @@ h1 {
 .col-hidden {
   display: none !important;
 }
-@media (max-width: 1190px) {
+@media (min-width: 1200px) {
+  :root {
+    --heading-height: 70px;
+    --control-height: 46px;
+    --panel-inset: 20px;
+  }
+  .top .brand strong,
+  .pageheading h1 {
+    font-size: 25px;
+  }
+  .searchbar,
+  .toolbar {
+    padding-block: 16px;
+    gap: 10px;
+  }
+  .search input {
+    font-size: 15px;
+  }
+  .search svg,
+  .pageheading .btn svg,
+  .bio .btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  .pageheading .btn,
+  .bio .btn,
+  .toolbar .btn {
+    font-size: 14px;
+    padding-inline: 16px;
+  }
+  .tab,
+  .header-switch button,
+  .board-section .titlewrap small {
+    font-size: 13px;
+  }
+  .board-section .titlewrap strong,
+  .board-section .date {
+    font-size: 15px;
+  }
+  .board-section .company .titlewrap strong {
+    font-size: 17px;
+  }
+  .board-section .row:not(.head) {
+    min-height: 60px;
+  }
+}
+@media (max-width: 1199px) {
   :root {
     --rail: 205px;
   }
@@ -1258,8 +1301,8 @@ h1 {
   background: transparent;
 }
 .top .brandmark {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   box-shadow: 0 2px 6px #6558d933;
 }
@@ -1290,9 +1333,26 @@ h1 {
 .brand strong {
   white-space: nowrap;
 }
+.nav button,
+.theme-toggle {
+  font-size: 16px;
+  min-height: 46px;
+  gap: 13px;
+}
+@media (min-width: 901px) and (max-width: 1199px) {
+  .nav button,
+  .theme-toggle {
+    font-size: 14px;
+    gap: 10px;
+  }
+}
+.nav button svg,
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+}
 .theme-toggle {
   display: flex;
-  gap: 10px;
   align-items: center;
   border: 0;
   background: var(--soft);

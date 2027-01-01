@@ -43,16 +43,11 @@ export function directory(state: State) {
   ];
   const names = companyIndex(companies, state.catalogue);
   const employers = new Map<string, Row>();
-  const people = new Map<string, Set<Row>>();
   const jobs = new Map<string, Row[]>();
-  for (const company of companies) people.set(company.id, new Set());
   for (const person of contacts) {
     const name = norm(person.fields.company);
     const employer = names.get(name);
-    if (employer) {
-      employers.set(person.id, employer);
-      people.get(employer.id)!.add(person);
-    }
+    if (employer) employers.set(person.id, employer);
   }
   for (const company of companies) {
     const applications = get(company.id);
@@ -66,7 +61,6 @@ export function directory(state: State) {
       for (const id of ids) {
         const person = byId.get(id);
         if (person?.kind !== "contact") continue;
-        people.get(company.id)!.add(person);
         if (!jobs.has(id)) jobs.set(id, []);
         jobs.get(id)!.push(job);
       }
@@ -78,7 +72,6 @@ export function directory(state: State) {
     catalogue,
     shared,
     employers,
-    people,
     jobs,
     byId,
     get,
